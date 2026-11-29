@@ -1,3 +1,4 @@
 Data/
 __pycache__/
 *.pyc
+scvi_models/
