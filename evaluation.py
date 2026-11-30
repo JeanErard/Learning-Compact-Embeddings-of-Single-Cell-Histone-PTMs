@@ -5,6 +5,8 @@ from dim_reduction import LSI
 from metrics import embedding_quality, clust_score
 from preprocessing import increase_bin_size, prevalence_filtering
 from labels import group_cell_types
+import matplotlib.pyplot as plt
+from clustering import umap_visualisation
 
 CLUST_ALGO = ('kmeans', 'leiden')
 
@@ -63,7 +65,8 @@ def optim_LSI(anndatas, n_comp_list, filt_prev=None, inc_bin=None, seeds=0, true
         anndatas = {a.uns.get('name', f'ad{i}') : a for i,a in enumerate(anndatas)}
     
     rows, n_max = [], max(n_comp_list)
-    for name, data in anndatas.items() :
+    for name, d in anndatas.items() :
+        data = d.copy()
         if true_key == 'cell_type_grouped' :
             group_cell_types(data)
         for inc_b in as_list(inc_bin) :
@@ -84,3 +87,38 @@ def optim_LSI(anndatas, n_comp_list, filt_prev=None, inc_bin=None, seeds=0, true
                             row.update({f'{name_score}_{algo}' : value_score for name_score,value_score in scores.items()})
                         rows.append(row)
     return pd.DataFrame(rows)
+
+SCORES = ('ASW_types', 'ARI_kmeans', 'NMI_kmeans', 'ASW_kmeans', 'ARI_leiden', 'NMI_leiden', 'ASW_leiden')
+
+def plot_best_umaps(df, anndatas, embedding, rep_keys=None, true_key='cell_type', show_leiden=True, show_kmeans=True) :
+    """Plot (umap) of the best combination (one per method per dataset)"""
+    rep_keys = rep_keys or {}
+    colors = [true_key] + (['kmeans'] if show_kmeans else []) + (['leiden'] if show_leiden else [])
+    
+    param = {}
+    for data, sub in df.groupby('dataset', sort=False) :
+        
+        for i, (_,infos) in enumerate(sub.iterrows()) :
+            method, inc_b, filt_p = infos['method'], infos['inc_bin'], infos['filt_prev']
+            m = (df['dataset'] == data) & (df['method'] == method) & (df['filt_prev'] == filt_p) & (df['inc_bin'] == inc_b)
+            row = df[m].iloc[0] #if multiple seeds
+            seed = int(row['seed'])
+            param_method = {}
+            for col, v in row.items() :
+                if col.startwith('p_') :
+                    param_method[col[2:]] = int(v)
+            
+            if (method, inc_b, filt_p) not in param :
+                anndata = anndata[data]
+                anndata = increase_bin_size(anndata, inc_b)
+                param[(data, inc_b, filt_p)] = prevalence_filtering(anndata, min_cells=filt_p, verbose=False)
+                
+            a = param[(data, inc_b, filt_p)].copy()
+            
+            embedding[method](a, **param_method)
+            rep = rep_keys.get(method, f'X_{method.lower()}')
+            keys = cluster(a, rep=rep, resolution=float(['leiden_resolution']), match_k=False, seed=seed, true_key=true_key)
+            print(f'{data} | {method} | bin={inc_b} prev={filt_p}')
+            umap_visualisation(a, colors, rep=rep, neighbors_key=keys['nn_key'], seed=seed)
+            
+            
