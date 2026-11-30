@@ -37,7 +37,7 @@ def table_quantify(anndatas, filt_prev=None, inc_bin=None, embedding=None, param
                     x = filt_data.copy() #each method start from clean data
                     param = params.get(method, {})
                     func(x, **param)
-                    rep = rep_keys.get(method, 'X_lsi' if method.startswith('LSI') else f'X_{method.lower()}')
+                    rep = rep_keys.get(method, 'X_lsi' if method.startswith('LSI') else f'X_{method.split("_", 1)[0].lower()}')
                     res = cluster(x, rep=rep, n_neighbors=n_neighbors, metric=metric, resolution=resolution, match_k=match_k, seed=seed, true_key=true_key)
                     
                     row = {'dataset' : name, 'inc_bin' : inc_b, 'filt_prev' : filt_p, 'method' : method, 'n_cells' : x.n_obs, 'n_features' : x.n_vars, 'n_types' : x.obs[true_key].nunique(), 'leiden_res' : res['resolution'], 'seed' : seed, **{f'p_{name_par}': value_par for name_par,value_par in param.items()}, **embedding_quality(x, rep, true_key)}
