@@ -4,7 +4,6 @@ warnings.filterwarnings('ignore', category=FutureWarning, message='.*__version__
 import numpy as np
 import muon
 from preprocessing import increase_bin_size, prevalence_filtering
-import snapatac2 as snap
 
 def remove_comp_corr_with_depth(anndata, threshold = 0.75) :
     """remove components highly correlated (absolute value) to the 'depth' of the data"""
@@ -54,6 +53,8 @@ def spectral_embedding(anndata, n_components=30, random_state=42, verbose=True):
         AnnData with spectral embedding in obsm["X_spectral"].
     """
     
+    import snapatac2 as snap  # imported here: snapatac2 has no Windows build
+
     # Convert sparse matrix to CSR format with float64 values
     anndata.X = anndata.X.tocsr().astype(np.float64)
 
