@@ -1,20 +1,22 @@
+"""Outer cross-validation folds, shared by every embedding and every classifier."""
 import numpy as np
 from sklearn.model_selection import StratifiedKFold
 
+from config import LABEL_KEY, N_FOLDS, SEED
 from labels import group_cell_types
 
 
-def add_folds(adata, n_splits=5, label_key="cell_type_grouped", random_state=42):
+def add_folds(adata, n_splits=N_FOLDS, label_key=LABEL_KEY, random_state=SEED):
     """Add adata.obs["fold"] (0..n_splits-1), stratified on label_key.
 
     Folds only depend on the labels, so they are identical for every embedding
-    (X_lsi, X_ae, ...) and every model.
+    and every classifier: all methods are tested on exactly the same cells.
     If label_key is "cell_type_grouped" and does not exist yet, classes are
     grouped automatically (see labels.py).
     """
     if label_key not in adata.obs:
         if label_key == "cell_type_grouped":
-            group_cell_types(adata)
+            group_cell_types(adata, verbose=False)
         else:
             raise KeyError(f"'{label_key}' not found in adata.obs")
 

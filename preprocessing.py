@@ -1,76 +1,97 @@
+"""Preprocessing shared by every embedding: merge bins, then filter rare bins."""
+import anndata as ad
 import numpy as np
 import pandas as pd
 from scipy import sparse
-import anndata as ad
 
-def prevalence_filtering(anndata, min_cells=50, min_frac=None, verbose=True) :
-    """Keep bins that have at least 'min_cells' non-null values (can also be determine by the fraction of total cells ('min_frac'))"""
+from config import BIN_FACTOR, MIN_CELLS
+
+
+def prevalence_filtering(anndata, min_cells=MIN_CELLS, min_frac=None, verbose=True) :
+    """Keep the bins that are non-zero in at least `min_cells` cells.
+
+    The threshold can instead be given as a fraction of the cells (`min_frac`).
+    Returns a filtered copy.
+    """
     if (min_cells is None) and (min_frac is None) :
         min_cells = 0
     if min_frac is not None :
         min_cells = int(np.ceil(min_frac * anndata.n_obs))
-    #calculate which column to keep 
-    X = anndata.X
-    non_zero = X.getnnz(axis=0)
+    #number of cells in which each bin is non-zero
+    non_zero = anndata.X.getnnz(axis=0)
     keep = np.asarray(non_zero) >= min_cells
     if verbose :
-        crit = (f' >= {min_cells} cells' if min_frac is None else f'>= {min_frac:.2%} of cells')
-        print(f'Prevalence filtering {crit} : {keep.sum()} bins were kept on total {len(keep)} bins')
+        print(f'Prevalence filtering (>= {min_cells} cells): {keep.sum()} bins kept out of {len(keep)}')
     return anndata[:, keep].copy()
 
 
 def increase_bin_size(anndata, factor, size=None) :
-    """Fuse consecutive bins together to obtain 'factor' larger bins"""
-    
-    #same size
+    """Merge consecutive bins of the same chromosome into bins `factor` times larger.
+
+    The counts of the merged bins are summed. `size` is the original bin width
+    (default: median width, 500 bp). Returns a new AnnData (obs is kept).
+    """
     if factor == 1 :
         return anndata.copy()
-    
-    
+
     chrom = np.asarray(anndata.var['chrom'])
     start = np.asarray(anndata.var['start'], dtype=np.int64)
     end = np.asarray(anndata.var['end'], dtype=np.int64)
     n = len(start)
-    
-    #find size of bins
+
     if size is None :
         size = int(np.median(end-start))
-        
-    width = size * factor #max size of the new bins
-    
-    #convert to list
+    width = size * factor #width of the new bins
+
     l_chrom, l_start, l_end, = chrom.tolist(), start.tolist(), end.tolist()
-    
-    
-    group = [0] * n #where each bin belongs to a group of bins that will be merged together
+
+    group = [0] * n #index of the new bin each original bin is merged into
     new_start = [l_start[0]]
     new_end = [l_end[0]]
     new_chrom = [l_chrom[0]]
-    g = 0 #counter for the group number
-    
+    g = 0
+
     for i in range(1, n) :
-        if l_chrom[i] == new_chrom[-1] and l_start[i] < new_start[-1] + width : #if the bin is on the same chromosome and its start is smaller than the max size of the new bin, it belongs to the same group
+        #same chromosome and starts inside the current new bin -> same group
+        if l_chrom[i] == new_chrom[-1] and l_start[i] < new_start[-1] + width :
             new_end[-1] = l_end[i]
         else :
-            g += 1 #a new group is created
+            g += 1
             new_start.append(l_start[i])
             new_end.append(l_end[i])
             new_chrom.append(l_chrom[i])
         group[i] = g
-    
+
     new_chrom = np.asarray(new_chrom)
     new_start = np.asarray(new_start, dtype=np.int64)
-    new_end = np.maximum(np.asarray(new_end, dtype=np.int64), new_start + width) #if the last bin of a group is smaller than the width, we extend it to the width (like adding empty bins)
+    #a new bin always spans the full width, even if its last original bins are missing
+    new_end = np.maximum(np.asarray(new_end, dtype=np.int64), new_start + width)
     group = np.asarray(group, dtype=np.int64)
-    
+
+    #(n_bins x n_new_bins) indicator matrix: X @ M sums the bins of each group
     X = sparse.csr_matrix(anndata.X)
-    M = sparse.csr_matrix( #matrix that has only one non-zero value per row, which is the group number of the bin, and it will be used to sum the bins in a group together
+    M = sparse.csr_matrix(
         (np.ones(n, dtype=anndata.X.dtype), (np.arange(n), group)),
         shape=(n, g + 1)
     )
-    new_X = (X @ M).tocsr() #all the bins in a group are summed together to form a new bin
+    new_X = (X @ M).tocsr()
     out = ad.AnnData(X=new_X, obs=anndata.obs.copy(), var=pd.DataFrame({'chrom': new_chrom, 'start': new_start, 'end': new_end}))
     if 'name' in anndata.uns :
         out.uns['name'] = anndata.uns['name']
     out.uns['bin_factor'] = int(factor)
     return out
+
+
+def preprocess(anndata, bin_factor=BIN_FACTOR, min_cells=MIN_CELLS, min_frac=None) :
+    """Merge bins (`bin_factor`, None or 1 = no merging), then prevalence filtering.
+
+    Returns a new AnnData whose X holds the raw read counts of the kept bins:
+    this is the common input of every embedding (LSI, spectral, VAEs).
+    """
+    data = increase_bin_size(anndata, bin_factor) if bin_factor and bin_factor > 1 else anndata
+    if min_cells is not None or min_frac is not None :
+        data = prevalence_filtering(data, min_cells=min_cells, min_frac=min_frac, verbose=False)
+    if data is anndata :
+        data = anndata.copy()
+    data.uns['preprocessing'] = {'bin_factor' : bin_factor or 1, 'min_cells' : min_cells, 'min_frac' : min_frac}
+    return data

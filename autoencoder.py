@@ -11,11 +11,10 @@ like the LSI. scvi holds out `train_size` of the cells internally as a
 validation set, used only for early stopping on the validation ELBO; the
 weights of the best validation epoch are restored at the end of training.
 
-Typical use (see vi_embeddings.ipynb):
+Typical use (see vi_embeddings.ipynb, or embeddings.add_vi for both marks):
 
-    model = train_vi(adata, "peakvi", save_dir="scvi_models/H3K27ac")
+    model = train_or_load_vi(adata, "peakvi", save_dir=MODELS_DIR / "H3K27ac")
     plot_history(model)
-    evaluate_all(adata, emb_key="X_peakvi")
 """
 import tempfile
 from pathlib import Path
@@ -25,6 +24,8 @@ import numpy as np
 import scvi
 from scipy import sparse
 from scvi.train import SaveCheckpoint
+
+from config import N_LATENT, SEED
 
 
 # ===== Catalogue =====
@@ -42,9 +43,6 @@ INPUT_LAYER = {
     "peakvi": None,
     "poissonvi": "fragments",
 }
-
-# Default latent dimension (size of the embedding)
-N_LATENT = 20
 
 # Default training settings (scvi defaults, written out explicitly for the report)
 TRAIN_KWARGS = dict(
@@ -96,7 +94,7 @@ def add_fragment_layer(adata, layer="fragments"):
 
 
 # ===== Training / loading =====
-def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=0,
+def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
              emb_key=None, save_dir=None, model_kwargs=None, train_kwargs=None):
     """Train one scvi model on adata and store its embedding in adata.obsm.
 

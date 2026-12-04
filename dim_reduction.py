@@ -1,12 +1,21 @@
+"""Linear and spectral dimensionality reduction: LSI (TF-IDF + SVD) and snapatac2 spectral embedding."""
 import warnings
 warnings.filterwarnings('ignore', category=FutureWarning, message='.*__version__.*')
 
 import numpy as np
 import muon
-from preprocessing import increase_bin_size, prevalence_filtering
+from scipy.sparse.linalg import svds
+from sklearn.utils.extmath import svd_flip
 
-def remove_comp_corr_with_depth(anndata, threshold = 0.75) :
-    """remove components highly correlated (absolute value) to the 'depth' of the data"""
+from config import DEPTH_CORR_THRESHOLD, N_LSI, N_SPECTRAL, SEED
+from preprocessing import preprocess
+
+def remove_comp_corr_with_depth(anndata, threshold=DEPTH_CORR_THRESHOLD) :
+    """Remove the LSI components whose |correlation| with the sequencing depth exceeds `threshold`.
+
+    The depth is the total read count of each cell. Kept indices and all
+    correlations are stored in uns['lsi_info'].
+    """
     depth = np.asarray(anndata.X.sum(axis=1)).flatten()
     lsi = anndata.obsm['X_lsi']
     corr = np.array([abs(np.corrcoef(lsi[:, i], depth)[0, 1]) for i in range(lsi.shape[1])])
@@ -15,44 +24,64 @@ def remove_comp_corr_with_depth(anndata, threshold = 0.75) :
     anndata.obsm['X_lsi'] = lsi[:,keep]
     anndata.uns['lsi_info'] = dict(kept=keep.tolist(), depth_corr=corr.tolist(), depth_thr=threshold)
     
-def LSI(anndata, n_components=50, scale_embeddings=False, threshold=0.75, keep_tfidf=True) :
-    """Compute TF-IDF then SVD for dimensionality reduction, and store the result in obsm['X_lsi]"""
-    #TF-IDF transformation
+def LSI(anndata, n_components=N_LSI, scale_embeddings=False, threshold=DEPTH_CORR_THRESHOLD,
+        keep_tfidf=True, random_state=SEED) :
+    """TF-IDF (muon) then truncated SVD; stores the cell embedding in obsm['X_lsi'].
+
+    The SVD reproduces muon.atac.tl.lsi (cell embedding = left singular vectors U,
+    components sorted by decreasing singular value), with two additions for
+    reproducibility: the ARPACK solver is seeded (random_state) and the sign of
+    each component is fixed (svd_flip), so two runs give exactly the same
+    embedding. Components correlated with the sequencing depth are then removed
+    (remove_comp_corr_with_depth).
+    """
+    #TF-IDF transformation, stored in layers['tfidf'] (X keeps the raw counts)
     muon.atac.pp.tfidf(anndata, to_layer='tfidf')
-    
-    #switch X and layers['tfidf'] 
-    counts = anndata.X
-    anndata.X = anndata.layers['tfidf'] #we set the tf-idf transformed data as the main data of the anndata object, so that it can be used for the SVD decomposition
-    #SVD decomposition
-    try:
-        muon.atac.tl.lsi(anndata, n_comps=n_components, scale_embeddings=scale_embeddings)
-        
-    finally:
-        anndata.X = counts
-        if not keep_tfidf :
-            del anndata.layers['tfidf']
+    tfidf = anndata.layers['tfidf']
+
+    #truncated SVD, seeded
+    n_components = min(n_components, anndata.n_vars - 1)
+    U, s, Vt = svds(tfidf, k=n_components, rng=random_state)
+    order = np.argsort(s)[::-1] #descending singular values
+    U, s, Vt = U[:, order], s[order], Vt[order]
+    U, Vt = svd_flip(U, Vt) #deterministic sign of each component
+
+    if scale_embeddings :
+        U = (U - U.mean(axis=0)) / U.std(axis=0)
+
+    anndata.obsm['X_lsi'] = U
+    anndata.uns['lsi'] = {'stdev' : s / np.sqrt(anndata.n_obs - 1)}
+    anndata.varm['LSI'] = Vt.T
+    if not keep_tfidf :
+        del anndata.layers['tfidf']
     remove_comp_corr_with_depth(anndata, threshold=threshold)
     
-def spectral_embedding(anndata, n_components=30, random_state=42, verbose=True):
+def spectral_embedding(anndata, n_components=N_SPECTRAL, random_state=SEED, verbose=True):
     """
     Compute spectral embedding using SnapATAC2 and store
     the result directly in the AnnData object.
+
+    The first eigenvector of the normalized graph Laplacian is trivial
+    (eigenvalue 1): it only encodes the degree of each cell in the similarity
+    graph, i.e. mostly its sequencing depth (|r| ~ 0.88 here). It is removed,
+    like the depth component of the LSI.
 
     Parameters
     ----------
     anndata : AnnData
         Preprocessed count matrix (cells x genomic bins).
     n_components : int
-        Number of spectral embedding dimensions.
+        Number of non-trivial spectral dimensions. snapatac2 may return slightly
+        fewer: it drops the (numerically) negative eigenvalues.
     random_state : int
         Random seed for reproducibility.
 
     Returns
     -------
-    AnnData
-        AnnData with spectral embedding in obsm["X_spectral"].
+    None. The embedding is stored in obsm["X_spectral"] and its eigenvalues in
+    uns["spectral_eigenvalue"].
     """
-    
+
     import snapatac2 as snap  # imported here: snapatac2 has no Windows build
 
     # Convert sparse matrix to CSR format with float64 values
@@ -61,10 +90,10 @@ def spectral_embedding(anndata, n_components=30, random_state=42, verbose=True):
     # Clean sparse matrix
     anndata.X.eliminate_zeros()
     anndata.X.sort_indices()
-    
+
     snap.tl.spectral(
         anndata,
-        n_comps=n_components,
+        n_comps=n_components + 1, # + 1 for the trivial eigenvector removed below
         features=None,
         random_state=random_state,
         sample_size=None,
@@ -74,6 +103,12 @@ def spectral_embedding(anndata, n_components=30, random_state=42, verbose=True):
         inplace=True
     )
 
+    # Remove the trivial eigenvector (eigenvalue 1, sorted first by snapatac2)
+    eigenvalues = np.asarray(anndata.uns['spectral_eigenvalue'])
+    if np.isclose(eigenvalues[0], 1.0, atol=1e-3) :
+        anndata.obsm['X_spectral'] = anndata.obsm['X_spectral'][:, 1:]
+        anndata.uns['spectral_eigenvalue'] = eigenvalues[1:]
+
     if verbose :
         print(
             f"Spectral embedding shape: "
@@ -82,14 +117,13 @@ def spectral_embedding(anndata, n_components=30, random_state=42, verbose=True):
     
     
 def dim_red_pipeline(anndata, bin_factor=None, min_cells=50, min_frac=None, method=LSI, parameters=None) :
-    """Pipeline of dimensionality reduction with fusion of bins (optional) + prevalence filter (optional) + method of reduction"""
-    data = increase_bin_size(anndata, bin_factor) if bin_factor else anndata
-    if min_cells is not None or min_frac is not None :
-        data = prevalence_filtering(data, min_cells=None if min_frac is not None else min_cells, min_frac=min_frac, verbose=False)
-    
-    if data is anndata :
-        data = anndata.copy()
-    
-    method(data, **parameters)    
-    data.uns['preprocessing'] = {'bin_factor' : bin_factor or 1, 'min_cells' : None if min_cells is None else min_cells, 'min_frac' : None if min_frac is None else min_frac, 'method' : method.__name__, 'parameters' : parameters}
+    """Preprocessing (bin merging + prevalence filtering, see preprocessing.preprocess)
+    then one reduction `method` (LSI or spectral_embedding) called with `parameters`.
+
+    Returns a new AnnData: X = raw counts of the kept bins, embedding in obsm.
+    """
+    parameters = parameters or {}
+    data = preprocess(anndata, bin_factor=bin_factor, min_cells=min_cells, min_frac=min_frac)
+    method(data, **parameters)
+    data.uns['preprocessing'].update({'method' : method.__name__, 'parameters' : parameters})
     return data
