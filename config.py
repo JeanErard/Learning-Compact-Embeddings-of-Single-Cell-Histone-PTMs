@@ -13,6 +13,10 @@ MODELS_DIR = ROOT / "scvi_models"   # trained VAEs, scvi_models/<mark>/X_<model>
 RESULTS_DIR = ROOT / "results"      # CSV tables (all scores)
 FIGURES_DIR = ROOT / "figures"      # PNG figures of the report
 
+# Output folders are created up front, so that no notebook fails on a fresh clone
+RESULTS_DIR.mkdir(exist_ok=True)
+FIGURES_DIR.mkdir(exist_ok=True)
+
 # ===== Data =====
 MARKS = ("H3K27ac", "H3K27me3")     # the two histone marks, always analysed separately
 

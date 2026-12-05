@@ -1,0 +1,5 @@
+mark,model,epochs_run,best_epoch,best_validation_elbo
+H3K27ac,peakvi,141,71,9654.3212890625
+H3K27ac,poissonvi,136,80,14156.005859375
+H3K27me3,peakvi,161,76,3575.9267578125
+H3K27me3,poissonvi,130,68,5060.59228515625

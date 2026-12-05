@@ -48,7 +48,7 @@ INPUT_LAYER = {
 TRAIN_KWARGS = dict(
     max_epochs=500,              # upper bound; H3K27ac stops after ~150 epochs
     train_size=0.9,              # 10% of the cells kept as internal validation set
-    early_stopping=True,         # monitors the validation ELBO ("elbo_validation")
+    early_stopping=True,         # scvi forces the validation reconstruction loss as criterion for PeakVI/PoissonVI
     early_stopping_patience=50,  # epochs without improvement before stopping
     check_val_every_n_epoch=1,   # validation ELBO computed every epoch
     batch_size=128,
@@ -122,8 +122,8 @@ def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
     model_cls.setup_anndata(adata, layer=layer, batch_key=batch_key)
     model = model_cls(adata, n_latent=n_latent, **(model_kwargs or {}))
 
-    # Early stopping alone keeps the weights of the LAST epoch (patience epochs
-    # after the best one). SaveCheckpoint reloads the weights of the epoch with
+    # Early stopping alone keeps the weights of the LAST epoch, after the model
+    # has started to overfit. SaveCheckpoint reloads the weights of the epoch with
     # the best validation ELBO; checkpoints go to a temporary folder.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as ckpt_dir:
         best_ckpt = SaveCheckpoint(dirpath=ckpt_dir, monitor="elbo_validation",
