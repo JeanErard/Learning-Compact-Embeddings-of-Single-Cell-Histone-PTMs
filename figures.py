@@ -3,6 +3,8 @@
 Every function returns a matplotlib Figure; save_figure writes it to
 FIGURES_DIR. Colours: one fixed colour per embedding (the same in every
 figure), sequential blue ramp for heatmaps, light background for print.
+Figures of the report are drawn at their printed size (one column: 3.5 in,
+full page width: 7.2 in), so that their fonts keep their size (6-8 pt) in the PDF.
 """
 import matplotlib.pyplot as plt
 import numpy as np
@@ -51,11 +53,16 @@ METRIC_LABELS = {"ARI_leiden": "ARI (Leiden)", "NMI_leiden": "NMI (Leiden)",
 def set_style():
     """Matplotlib defaults shared by every figure (call once per notebook)."""
     plt.rcParams.update({
-        "figure.dpi": 110,
+        "figure.dpi": 150,
         "savefig.dpi": 300,
-        "font.size": 9,
-        "axes.titlesize": 10,
-        "axes.labelsize": 9,
+        "font.size": 7,
+        "axes.titlesize": 8,
+        "axes.labelsize": 7,
+        "axes.linewidth": 0.6,
+        "xtick.major.width": 0.6,
+        "ytick.major.width": 0.6,
+        "xtick.major.size": 2.5,
+        "ytick.major.size": 2.5,
         "axes.edgecolor": AXIS,
         "axes.labelcolor": INK_2,
         "axes.titlecolor": INK,
@@ -64,13 +71,13 @@ def set_style():
         "axes.grid": True,
         "axes.axisbelow": True,
         "grid.color": GRID,
-        "grid.linewidth": 0.8,
+        "grid.linewidth": 0.5,
         "xtick.color": INK_2,
         "ytick.color": INK_2,
         "text.color": INK,
         "legend.frameon": False,
         "axes.prop_cycle": plt.cycler(color=CATEGORICAL),
-        "lines.linewidth": 2,
+        "lines.linewidth": 1.2,
     })
 
 
@@ -143,7 +150,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
     n_rows = len(emb_keys)
     height = 3.0 + n_rows + (1 if note else 0)
 
-    fig, ax = plt.subplots(figsize=(total * 0.78, height * 0.27))
+    fig, ax = plt.subplots(figsize=(total * 0.61, height * 0.21))
     ax.set_xlim(0, total)
     ax.set_ylim(height, 0)
     ax.axis("off")
@@ -153,21 +160,21 @@ def plot_summary_table(summary, separator_before=None, note=None):
         x = x_left[col] + (widths[col] / 2 if center else 0.05)
         ax.text(x, y, s, ha="center" if center else "left", va="center", **kw)
 
-    def rule(y, x0=0, x1=total, lw=0.8):
+    def rule(y, x0=0, x1=total, lw=0.6):
         ax.plot([x0, x1], [y, y], color=INK, lw=lw, solid_capstyle="butt")
 
     # headers
-    rule(0.05, lw=1.2)
+    rule(0.05, lw=0.9)
     for i, mark in enumerate(marks):
         c0 = 2 + 4 * i
         x0, x1 = x_left[c0], x_left[c0 + 3] + widths[c0 + 3]
         ax.text((x0 + x1) / 2, 0.55, mark, ha="center", va="center", fontweight="bold")
-        rule(0.95, x0 + 0.05, x1 - 0.05, lw=0.6)
+        rule(0.95, x0 + 0.05, x1 - 0.05, lw=0.45)
     text(0, 1.75, "Embedding", color=INK_2)
     text(1, 1.75, "Dim.", color=INK_2)
     for i in range(len(marks)):
         for j, metric in enumerate(metrics):
-            text(2 + 4 * i + j, 1.75, SUMMARY_METRICS[metric], color=INK_2, fontsize=8)
+            text(2 + 4 * i + j, 1.75, SUMMARY_METRICS[metric], color=INK_2, fontsize=6.2)
     rule(2.55)
 
     # body
@@ -176,7 +183,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
     y = 3.0
     for emb in emb_keys:
         if emb == separator_before:
-            rule(y - 0.5, lw=0.4)
+            rule(y - 0.5, lw=0.3)
         sub = summary[summary["embedding"] == emb]
         text(0, y, _label(emb))
         text(1, y, str(int(sub["n_dims"].iloc[0])))
@@ -193,9 +200,9 @@ def plot_summary_table(summary, separator_before=None, note=None):
                 bold = not np.isnan(v) and np.isclose(v, best[(mark, metric)])
                 text(2 + 4 * i + j, y, s, fontweight="bold" if bold else "normal")
         y += 1
-    rule(y - 0.45, lw=1.2)
+    rule(y - 0.45, lw=0.9)
     if note:
-        ax.text(0.05, y + 0.25, note, ha="left", va="center", color=INK_2, fontsize=7.5)
+        ax.text(0.05, y + 0.25, note, ha="left", va="center", color=INK_2, fontsize=5.8)
     return fig
 
 
@@ -213,7 +220,7 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
     lo = (stats["mean"] - stats["std"]).min()
     offsets = np.linspace(-0.27, 0.27, len(emb_keys))
 
-    fig, axes = plt.subplots(1, len(marks), figsize=(0.9 * len(models) * len(marks) + 1.2, 3.2),
+    fig, axes = plt.subplots(1, len(marks), figsize=(0.6 * len(models) * len(marks) + 1.2, 2.3),
                              sharey=True)
     axes = np.atleast_1d(axes)
     for ax, mark in zip(axes, marks):
@@ -224,8 +231,8 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
                 means.append(m)
                 stds.append(s)
             ax.errorbar(np.arange(len(models)) + off, means, yerr=stds, fmt=EMBEDDING_MARKERS.get(emb, "o"),
-                        color=EMBEDDING_COLORS.get(emb), ms=5.5, mec="white", mew=0.8,
-                        elinewidth=1.2, capsize=0, label=_label(emb))
+                        color=EMBEDDING_COLORS.get(emb), ms=4, mec="white", mew=0.5,
+                        elinewidth=0.9, capsize=0, label=_label(emb))
         ax.set_xticks(np.arange(len(models)), [CLASSIFIER_SHORT[m] for m in models])
         ax.grid(axis="x", visible=False)
         ax.set_title(mark)
@@ -251,20 +258,20 @@ def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, see
     colors = {g: cmap(i % 20) for i, g in enumerate(groups)}
 
     fig, axes = plt.subplots(len(marks), len(emb_keys),
-                             figsize=(3.0 * len(emb_keys), 3.0 * len(marks)), squeeze=False)
+                             figsize=(1.75 * len(emb_keys), 1.75 * len(marks)), squeeze=False)
     for r, mark in enumerate(marks):
         adata = adatas[mark]
         labels = adata.obs[color_key].astype(str).to_numpy()
         for c, emb in enumerate(emb_keys):
             ax = axes[r, c]
             xy = compute_umap(adata, rep=emb, seed=seed)
-            ax.scatter(xy[:, 0], xy[:, 1], s=1.5, c=[colors[g] for g in labels],
+            ax.scatter(xy[:, 0], xy[:, 1], s=0.8, c=[colors[g] for g in labels],
                        linewidths=0, rasterized=True)
             if label_groups:
                 for g in np.unique(labels):
                     mx, my = np.median(xy[labels == g], axis=0)
-                    ax.text(mx, my, g, fontsize=5.5, ha="center", va="center", color=INK,
-                            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.7))
+                    ax.text(mx, my, g, fontsize=4.5, ha="center", va="center", color=INK,
+                            bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.7))
             ax.set_xticks([])
             ax.set_yticks([])
             ax.grid(False)
@@ -273,11 +280,13 @@ def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, see
             if r == 0:
                 ax.set_title(_label(emb))
             if c == 0:
-                ax.set_ylabel(mark, color=INK, fontsize=10)
-    handles = [plt.Line2D([], [], ls="", marker="o", ms=5, color=colors[g], label=g) for g in groups]
-    fig.legend(handles=handles, loc="center left", bbox_to_anchor=(1.0, 0.5),
-               title=color_key, labelcolor=INK_2, fontsize=7)
+                ax.set_ylabel(mark, color=INK, fontsize=8)
+    handles = [plt.Line2D([], [], ls="", marker="o", ms=4, color=colors[g], label=g) for g in groups]
     fig.tight_layout()
+    # legend below the panels, so that the figure keeps the page width
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0),
+               ncol=min(len(groups), 9), title=color_key, labelcolor=INK_2, fontsize=6,
+               title_fontsize=6, handletextpad=0.2, columnspacing=1.0)
     return fig
 
 
@@ -304,7 +313,7 @@ def plot_per_class_f1(f1_table, emb_keys):
     """Heatmap of per-class F1 (rows: cell types, smallest classes at the bottom;
     columns: embeddings), one panel per mark."""
     marks = list(dict.fromkeys(f1_table["mark"]))
-    fig, axes = plt.subplots(1, len(marks), figsize=(1.6 + 0.75 * len(emb_keys) * len(marks), 6.0),
+    fig, axes = plt.subplots(1, len(marks), figsize=(1.0 + 0.3 * len(emb_keys) * len(marks), 4.4),
                              squeeze=False, sharey=True)
     for k, (ax, mark) in enumerate(zip(axes[0], marks)):
         sub = f1_table[f1_table["mark"] == mark]
@@ -313,12 +322,13 @@ def plot_per_class_f1(f1_table, emb_keys):
             order["cell_type"], [e for e in emb_keys if e in set(sub["embedding"])]]
         im = ax.imshow(mat.to_numpy(), cmap=BLUES, vmin=0.5, vmax=1.0, aspect="auto")
         for (i, j), v in np.ndenumerate(mat.to_numpy()):
-            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=6.5,
+            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=5,
                     color="white" if v > 0.85 else INK)
-        ax.set_xticks(range(mat.shape[1]), [_label(e) for e in mat.columns], rotation=30, ha="right")
+        ax.set_xticks(range(mat.shape[1]), [_label(e) for e in mat.columns], rotation=45, ha="right",
+                      fontsize=6)
         if k == 0:   # same cells, hence same classes and sizes, for every mark
             ax.set_yticks(range(mat.shape[0]),
-                          [f"{c} (n={n})" for c, n in zip(order["cell_type"], order["n_cells"])], fontsize=7)
+                          [f"{c} (n={n})" for c, n in zip(order["cell_type"], order["n_cells"])], fontsize=6)
         else:
             ax.tick_params(axis="y", left=False)
         ax.grid(False)
@@ -337,14 +347,14 @@ def plot_confusion(predictions, mark, embedding, model, normalize=True):
     cm = confusion_matrix(p["y_true"], p["y_pred"], labels=classes).astype(float)
     if normalize:
         cm = cm / cm.sum(axis=1, keepdims=True)
-    fig, ax = plt.subplots(figsize=(6.2, 5.4))
+    fig, ax = plt.subplots(figsize=(4.8, 4.2))
     im = ax.imshow(cm, cmap=BLUES, vmin=0, vmax=1 if normalize else None)
     for (i, j), v in np.ndenumerate(cm):
         if v >= 0.02:
             ax.text(j, i, f"{v:.2f}" if normalize else int(v), ha="center", va="center",
-                    fontsize=5.5, color="white" if v > 0.6 else INK)
-    ax.set_xticks(range(len(classes)), classes, rotation=90, fontsize=7)
-    ax.set_yticks(range(len(classes)), classes, fontsize=7)
+                    fontsize=4.3, color="white" if v > 0.6 else INK)
+    ax.set_xticks(range(len(classes)), classes, rotation=90, fontsize=5.5)
+    ax.set_yticks(range(len(classes)), classes, fontsize=5.5)
     ax.set_xlabel("Predicted type")
     ax.set_ylabel("True type")
     ax.grid(False)
@@ -357,7 +367,7 @@ def plot_confusion(predictions, mark, embedding, model, normalize=True):
 def plot_cell_type_counts(adata, label_key=LABEL_KEY):
     """Number of cells per (grouped) cell type, largest first."""
     counts = adata.obs[label_key].astype(str).value_counts()
-    fig, ax = plt.subplots(figsize=(5.0, 4.2))
+    fig, ax = plt.subplots(figsize=(3.9, 3.3))
     ax.barh(range(len(counts)), counts.to_numpy(), color=CATEGORICAL[0], height=0.7)
     ax.set_yticks(range(len(counts)), counts.index)
     ax.invert_yaxis()
@@ -376,23 +386,26 @@ def plot_preprocessing_grid(grid, metric="ARI_leiden", n_dims=None,
     sub = grid[grid["n_dims"] == n_dims]
     marks = list(dict.fromkeys(sub["mark"]))
     vmin, vmax = sub[metric].min(), sub[metric].max()
-    fig, axes = plt.subplots(1, len(marks), figsize=(3.6 * len(marks) + 0.6, 2.6), squeeze=False)
+    fig, axes = plt.subplots(1, len(marks), figsize=(1.55 * len(marks) + 0.4, 1.8), squeeze=False,
+                             sharey=True)
     for k, (ax, mark) in enumerate(zip(axes[0], marks)):
         mat = sub[sub["mark"] == mark].pivot(index="min_cells", columns="bin_factor", values=metric)
         im = ax.imshow(mat.to_numpy(), cmap=BLUES, vmin=vmin, vmax=vmax, aspect="auto")
         for (i, j), v in np.ndenumerate(mat.to_numpy()):
-            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=7.5,
+            ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=4.8,
                     color="white" if v > vmin + 0.6 * (vmax - vmin) else INK)
-        ax.set_xticks(range(mat.shape[1]), [f"{0.5 * b:g}" for b in mat.columns])
+        ax.set_xticks(range(mat.shape[1]), [f"{0.5 * b:g}" for b in mat.columns], fontsize=6)
         ax.set_yticks(range(mat.shape[0]), mat.index)
         ax.set_xlabel("Bin size (kb)")
         if k == 0:
             ax.set_ylabel("Min. cells per bin")
+        else:
+            ax.tick_params(axis="y", left=False, labelleft=False)
         ax.grid(False)
         ax.set_title(mark)
         if chosen[0] in mat.columns and chosen[1] in mat.index:
             j, i = list(mat.columns).index(chosen[0]), list(mat.index).index(chosen[1])
-            ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec=INK, lw=1.8))
+            ax.add_patch(plt.Rectangle((j - 0.5, i - 0.5), 1, 1, fill=False, ec=INK, lw=1.2))
     fig.colorbar(im, ax=axes[0].tolist(), shrink=0.9,
                  label=f"{METRIC_LABELS.get(metric, metric)}, LSI {n_dims} dim.")
     return fig
@@ -404,11 +417,11 @@ def plot_grid_dims(grid, metrics=("ARI_leiden", "ASW"), chosen=(BIN_FACTOR, MIN_
     One panel per metric (no shared axis between different measures), one line per mark.
     """
     sub = grid[(grid["bin_factor"] == chosen[0]) & (grid["min_cells"] == chosen[1])]
-    fig, axes = plt.subplots(1, len(metrics), figsize=(3.4 * len(metrics), 2.8))
+    fig, axes = plt.subplots(1, len(metrics), figsize=(2.65 * len(metrics), 2.2))
     for ax, metric in zip(np.atleast_1d(axes), metrics):
         for mark, color in zip(dict.fromkeys(sub["mark"]), CATEGORICAL):
             s = sub[sub["mark"] == mark].sort_values("n_dims")
-            ax.plot(s["n_dims"], s[metric], marker="o", ms=5, color=color, label=mark)
+            ax.plot(s["n_dims"], s[metric], marker="o", ms=4, color=color, label=mark)
         ax.set_xlabel("LSI dimensions")
         ax.set_title(METRIC_LABELS.get(metric, metric))
     np.atleast_1d(axes)[-1].legend(labelcolor=INK_2)
@@ -424,9 +437,14 @@ def plot_training_curves(models):
     n = len(models)
     ncols = 2
     nrows = int(np.ceil(n / ncols))
-    fig, axes = plt.subplots(nrows, ncols, figsize=(5.0 * ncols, 3.2 * nrows), squeeze=False)
-    for ax, ((mark, name), model) in zip(axes.ravel(), models.items()):
+    fig, axes = plt.subplots(nrows, ncols, figsize=(1.75 * ncols, 1.5 * nrows), squeeze=False)
+    for k, (ax, ((mark, name), model)) in enumerate(zip(axes.ravel(), models.items())):
         plot_history(model, title=f"{_label('X_' + name)} - {mark}", ax=ax)
+        ax.legend(fontsize=5, handlelength=1.5)
+        if k % ncols:                      # axis labels on the outer panels only
+            ax.set_ylabel("")
+        if k < n - ncols:
+            ax.set_xlabel("")
     for ax in axes.ravel()[n:]:
         ax.set_visible(False)
     fig.tight_layout()

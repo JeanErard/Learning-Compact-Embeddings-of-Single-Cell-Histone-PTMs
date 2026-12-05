@@ -23,8 +23,8 @@ analysed separately.
   (PoissonVI: balanced accuracy 0.956, Leiden ARI 0.871) and large on H3K27me3
   (PoissonVI: 0.867 and 0.629, against 0.972 and 0.894 for the LSI).
 - The gap is not due to the smaller size of the VAE embeddings: cut to the same
-  20 dimensions, LSI and spectral do as well as or better than with all their
-  dimensions.
+  20 dimensions, LSI and spectral perform about as well as with all their
+  dimensions (within one standard deviation, or better).
 
 The full analysis is in [`results.ipynb`](results.ipynb).
 
