@@ -1,0 +1,352 @@
+% CS-433 Project 2 report (course template: IEEEtran, 10pt, conference).
+% Every number comes from results/*.csv; the figures are the PNG files of ../figures/,
+% produced by the notebooks.
+% Compile from this folder: tectonic report.tex   (or pdflatex + bibtex + pdflatex x2)
+\documentclass[10pt,conference,compsocconf]{IEEEtran}
+
+\usepackage{xurl}      % allows line breaks in long URLs
+\usepackage{hyperref}
+\usepackage{graphicx}	% For figure environment
+\usepackage{booktabs}
+\usepackage{amsmath}
+\graphicspath{{../figures/}}
+
+\begin{document}
+\bstctlcite{IEEEexample:BSTcontrol}
+\title{Deep Generative versus Linear Embeddings of\\ Single-Cell Histone Modification Data}
+
+\author{
+  Yvan Bénon, Grégoire Taillard and Jean Erard\\
+  \textit{CS-433 Machine Learning, EPFL, Switzerland}
+}
+
+\maketitle
+
+\begin{abstract}
+Single-cell CUT\&Tag measures histone modifications in thousands of
+individual cells, but the resulting count matrices are extremely sparse.
+We ask whether compact deep generative embeddings, PeakVI and PoissonVI,
+recover annotated cell types as well as two classical baselines, latent
+semantic indexing (LSI) and a spectral embedding. On 4\,805 mouse brain cells
+profiled for H3K27ac and H3K27me3, all methods use the same preprocessed
+matrix and are evaluated with the same nested cross-validation folds and
+unsupervised clustering scores. The linear baselines reach a balanced
+accuracy of 0.97 to 0.98 on both marks, whereas the variational autoencoders
+reach 0.93 to 0.96 on H3K27ac and only 0.82 to 0.87 on the sparser H3K27me3.
+The gap is not explained by the smaller size of the deep embeddings: LSI and
+spectral embeddings cut to the same 20 dimensions perform about as well as
+with all their dimensions.
+\end{abstract}
+
+\section{Introduction}
+
+Histone post-translational modifications mark the regulatory state of the
+genome: H3K27ac labels active promoters and enhancers, whereas H3K27me3 labels
+genes repressed by Polycomb, over broad domains. CUT\&Tag~\cite{kayaokur2019}
+and its nanobody-based multimodal version~\cite{bartosovic2023} profile these
+marks in single cells. A cell then yields only a few thousand reads spread
+over millions of genome positions, so the first step of any analysis is to
+compress each cell into a low-dimensional embedding, on which cells are
+clustered, visualised and annotated.
+
+For chromatin data, the standard embedding is LSI, a TF-IDF transform followed
+by a truncated singular value decomposition~\cite{cusanovich2015,stuart2021signac}.
+Deep generative models such as PeakVI~\cite{ashuach2022peakvi} and
+PoissonVI~\cite{martens2024poissonvi}, two variational autoencoders
+(VAEs)~\cite{kingma2014vae} implemented in scvi-tools~\cite{gayoso2022scvitools},
+were designed for single-cell ATAC-seq, where they were reported to compare
+favourably with existing methods. Whether this holds for histone marks, which are sparser and
+cover broader domains, is the question of this project.
+
+\textbf{Contributions.} (i) We compare LSI, a spectral
+embedding~\cite{zhang2024snapatac2}, PeakVI and PoissonVI on the same
+preprocessed matrices of two histone marks. (ii) We evaluate them with a
+supervised protocol (nested cross-validation of five classifiers) and with
+unsupervised scores (cluster agreement and cell-type separation), and we
+control for embedding size. (iii) We analyse which cell types are confused and
+whether the deep models overfit.
+
+\section{Data and Preprocessing}
+
+\textbf{Data.} We use the juvenile mouse brain data of~\cite{bartosovic2023}:
+4\,805 cells profiled for both H3K27ac and H3K27me3, analysed separately. Each
+mark is given as a cell~$\times$~bin matrix of read counts on fixed 500\,bp
+bins (3.8 and 2.4 million non-empty bins). The median cell has 8\,603 reads
+for H3K27ac and 2\,560 for H3K27me3, and only 0.14\,\% and 0.07\,\% of the
+entries are non-zero. The values are read counts (Tn5 insertion sites):
+each paired-end fragment contributes two reads, so 82--83\,\% of the non-zero
+values are even.
+
+\textbf{Labels.} The authors' annotation has 24 cell types. We merge the
+four excitatory (40 cells in total) and the four inhibitory (247 cells) neuron
+subtypes, which gives 18 classes, from 40 (EXC) to 923 cells (AST\_TE). The
+cells come from two samples (1\,701 and 3\,104 cells), and every class is
+present in both, so cell type and sample are not confounded.
+
+\textbf{Preprocessing.} For each mark, consecutive bins are merged into 50\,kb
+bins, and the bins that are non-zero in fewer than 50 cells are removed. This
+leaves 42\,440 bins for H3K27ac and 26\,664 for H3K27me3, with 7.6\,\% and
+3.6\,\% non-zero entries. These values were chosen with a grid over the bin
+size (5 to 100\,kb), the prevalence threshold (10, 50 or 100 cells) and the
+number of LSI dimensions, scored by the Leiden ARI of the LSI
+(Appendix, Fig.~\ref{fig:grid}). H3K27ac is robust to the preprocessing
+(ARI 0.88 to 0.92 with thresholds of 10 or 50 cells), whereas H3K27me3 needs large bins (ARI 0.65 at 5\,kb,
+0.89 at 50\,kb), consistent with its broad domains. The chosen setting is
+within 0.03 ARI of the best one for both marks. Every method below reads
+this matrix, or fragment counts derived from it.
+
+\section{Models and Methods}
+
+\subsection{Embeddings}
+
+\textbf{LSI.} The counts are TF-IDF transformed (muon~\cite{bredikhin2022muon}),
+then reduced by a truncated SVD with 50 components. As in Signac and muon, the
+embedding is the matrix of left singular vectors, without weighting by the
+singular values. The component whose absolute correlation with the
+sequencing depth exceeds 0.75 is removed, which leaves 49 dimensions.
+
+\textbf{Spectral embedding.} snapATAC2~\cite{zhang2024snapatac2} builds a cosine
+similarity graph between cells and embeds them with the leading eigenvectors
+of its normalised graph matrix. We remove the trivial eigenvector and those
+with a negative eigenvalue, which leaves 48 dimensions for H3K27ac and 50 for
+H3K27me3.
+
+\textbf{PeakVI and PoissonVI.} Both are VAEs with a 20-dimensional latent space.
+PeakVI models whether each bin is non-zero (Bernoulli likelihood). PoissonVI
+models counts with a Poisson likelihood; following~\cite{martens2024poissonvi},
+we give it fragment counts, $\lceil \text{reads}/2 \rceil$, computed after
+merging the bins. Each model is trained on all cells for at most 500 epochs
+(batch size 128, learning rate $10^{-4}$), with 10\,\% of the cells held out
+for validation. Training stops when the validation reconstruction loss has
+not improved for 50 epochs, and the weights of the epoch with the best
+validation ELBO are restored. The embedding of a cell is the mean of its
+approximate posterior.
+
+All methods are unsupervised and transductive: they see every cell but never
+the labels. A single seed fixes every random step (SVD, eigensolver, VAE
+initialisation and validation split, folds, classifiers, clustering).
+
+\subsection{Evaluation}
+
+\textbf{Supervised.} We train five classifiers on each embedding: logistic
+regression (a linear probe), $k$-nearest neighbours, an RBF SVM, a multilayer
+perceptron and a random forest (scikit-learn~\cite{pedregosa2011sklearn}).
+They are evaluated by nested cross-validation~\cite{varma2006nestedcv}: five
+stratified outer folds, identical for every embedding, give the test score,
+and a grid search with three inner folds on the training part chooses the
+hyperparameters. Because the classes are unbalanced, we report the balanced
+accuracy (mean recall over the 18 classes), as mean and standard deviation over
+the outer folds.
+
+\textbf{Unsupervised.} (a) KMeans and Leiden~\cite{traag2019leiden} (on a
+15-nearest-neighbour graph, scanpy~\cite{wolf2018scanpy}) are asked for 18
+clusters; for Leiden, the resolution is found by bisection. We compare the
+clusters with the annotation by the NMI and the adjusted Rand index
+(ARI). (b) The silhouette width
+(ASW) of the annotated types measures their
+separation in the embedding itself, without clustering. The cell-type
+LISI~\cite{korsunsky2019harmony} was also computed but is
+close to 1 for almost every embedding and does not discriminate between
+methods.
+
+\textbf{Equal-size control.} Since the VAEs have 20 dimensions and the
+baselines about 50, we also evaluate the first 20 dimensions of LSI and of the
+spectral embedding.
+
+\section{Results}
+
+\begin{table*}[tbp]
+  \centering
+  \caption{Main results. Balanced accuracy (mean\,$\pm$\,sd over the 5 outer
+    folds of the nested cross-validation) of logistic regression and $k$NN,
+    ARI between Leiden clusters and annotated types, and ASW of the annotated
+    types. Best value per column in bold. The rows below the line are LSI and
+    spectral cut to the size of the VAEs.}
+  \label{tab:summary}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lc cccc cccc}
+    \toprule
+    & & \multicolumn{4}{c}{H3K27ac} & \multicolumn{4}{c}{H3K27me3} \\
+    \cmidrule(lr){3-6} \cmidrule(lr){7-10}
+    Embedding & Dim. & Bal.\ acc.\ (logreg) & Bal.\ acc.\ ($k$NN) & ARI & ASW
+              & Bal.\ acc.\ (logreg) & Bal.\ acc.\ ($k$NN) & ARI & ASW \\
+    \midrule
+LSI & 49 & 0.979$\pm$0.007 & 0.970$\pm$0.006 & 0.896 & 0.012 & \textbf{0.972$\pm$0.005} & 0.934$\pm$0.004 & 0.894 & -0.074 \\
+Spectral & 48/50 & 0.977$\pm$0.010 & 0.968$\pm$0.005 & 0.907 & 0.305 & 0.969$\pm$0.003 & 0.936$\pm$0.009 & \textbf{0.908} & 0.212 \\
+PeakVI & 20 & 0.933$\pm$0.019 & 0.927$\pm$0.023 & 0.780 & 0.265 & 0.823$\pm$0.026 & 0.743$\pm$0.019 & 0.613 & 0.169 \\
+PoissonVI & 20 & 0.956$\pm$0.012 & 0.941$\pm$0.017 & 0.871 & 0.275 & 0.867$\pm$0.015 & 0.805$\pm$0.012 & 0.629 & 0.179 \\
+\midrule
+LSI (20 dim.) & 20 & \textbf{0.986$\pm$0.008} & \textbf{0.984$\pm$0.004} & \textbf{0.956} & 0.302 & 0.968$\pm$0.007 & 0.944$\pm$0.005 & 0.836 & 0.116 \\
+Spectral (20 dim.) & 20 & 0.986$\pm$0.005 & 0.980$\pm$0.004 & 0.934 & \textbf{0.430} & 0.972$\pm$0.007 & \textbf{0.957$\pm$0.009} & 0.743 & \textbf{0.338} \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+\textbf{Classification.} Table~\ref{tab:summary} summarises the results. LSI and
+the spectral embedding reach a balanced accuracy of 0.97 to 0.98 with logistic
+regression on both marks. The VAEs are below them with every classifier
+(Appendix, Fig.~\ref{fig:classifiers}). The gap is small on H3K27ac (0.956 for
+PoissonVI and 0.933 for PeakVI, against 0.979 for LSI) and large on
+H3K27me3 (0.867 and 0.823, against 0.972). PoissonVI is better than PeakVI
+with every classifier on both marks, which agrees with the observation
+of~\cite{martens2024poissonvi} that modelling counts preserves information
+lost by binarisation. The choice of classifier matters less than the choice of
+embedding, with one exception: the RBF SVM on the full LSI (0.946 on H3K27ac,
+against 0.987 at 20 dimensions).
+
+\textbf{Clustering.} The Leiden clusters of LSI and spectral match the
+annotation with an ARI of 0.89 to 0.91 on both marks. PoissonVI is close on
+H3K27ac (0.871) but both VAEs drop to about 0.62 on H3K27me3. KMeans gives the
+same ranking with lower ARIs in almost every case. The full LSI has an ASW
+close to zero (0.012 and $-0.074$) although its clusters match the types
+well: since its components are not weighted, the many weak ones count as much
+as the first ones in Euclidean distances. Cut to 20 dimensions, its ASW rises
+to 0.302 and 0.116; the same effect probably explains the weak SVM above. The
+spectral embedding has the highest ASW on both marks; the VAEs lie in between
+(0.17 to 0.28). Fig.~\ref{fig:umap} (Appendix) shows a two-dimensional UMAP~\cite{mcinnes2018umap}
+of each embedding.
+
+\textbf{Embedding size.} The gap between the baselines and the VAEs is not due
+to the size of the embeddings. Cut to 20 dimensions, LSI and spectral reach a
+balanced accuracy of 0.986 on H3K27ac and 0.968 to 0.972 on H3K27me3, within
+one standard deviation of their full-size versions or above them. For clustering, however, 20
+dimensions help on H3K27ac (Leiden ARI of LSI 0.956) but hurt on H3K27me3
+(0.836 for LSI, 0.743 for spectral), so no single size is best for both marks.
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\columnwidth]{per_class_f1}
+  \caption{Per-class F1 score of the logistic regression (out-of-fold
+    predictions), classes sorted by size.}
+  \label{fig:f1}
+\end{figure}
+
+\textbf{Error analysis.} Fig.~\ref{fig:f1} shows the per-class F1 scores. The
+errors concentrate on a few pairs of closely related types, and the same pairs
+appear for every embedding: the two microglia states MGL1 and MGL2, the
+astrocyte subtypes AST\_NT, AST\_TE and AST3, and AST\_TE with RGC. The VAEs add
+confusions between microglia and macrophages (MAC). The largest single error
+is MGL1 predicted as MGL2 by PoissonVI on H3K27me3 (183 cells, 25\,\% of MGL1).
+Class size does not explain the errors of LSI and spectral: the Spearman
+correlation between per-class F1 and class size is $-0.10$ to $0.22$. The VAEs
+depend more on class size ($0.31$ to $0.51$): on H3K27me3, PeakVI reaches an
+F1 of 0.46 for PER (73 cells) and 0.61 for EPE (54 cells), against 0.96 and
+0.91 for the spectral embedding.
+
+\textbf{Training diagnostics.} The VAEs overfit early
+(Appendix, Fig.~\ref{fig:training}): the validation loss reaches its minimum
+between epochs 68 and 80, then rises slowly while the training loss keeps
+decreasing. Restoring the best validation epoch avoids using overfitted
+weights, and training the four models takes about 10 minutes on a laptop GPU.
+
+\section{Discussion}
+
+On these data, the deep generative models do not outperform the linear
+baseline, and the gap grows with sparsity: H3K27me3 has about three times
+fewer reads per cell than H3K27ac and is where the VAEs lose most. Several
+factors may contribute. First, the VAEs are trained on about 4\,300 cells
+for 26\,000 to 42\,000 features, and their early overfitting suggests that
+this is little data for their number of parameters. Second, we used the
+default architectures of PeakVI and PoissonVI, designed for ATAC-seq peaks,
+without tuning them, whereas the classifiers were tuned; LSI and spectral have
+few hyperparameters, but their preprocessing was chosen with the LSI.
+Third, cell-type structure in these data appears largely linear, since a
+linear probe on 20 LSI dimensions already reaches 0.97 to 0.99. Finally, the
+reference annotation is not independent of the methods compared:
+the authors clustered each modality on an LSI embedding of a peak matrix
+(Signac), and possibly with a multimodal WNN analysis, before naming the
+clusters by integration with single-cell RNA-seq and marker
+genes~\cite{bartosovic2023}. Our LSI uses different features (50\,kb bins), but
+this shared design could still favour linear embeddings.
+
+\textbf{Limitations.} We use a single seed, a single dataset and a single
+preprocessing setting, chosen with the labels and the LSI. On H3K27me3, the
+UMAPs coloured by sample show sub-groups of cells from the same sample within
+clusters, most visibly for the spectral embedding and the VAEs; we did not
+quantify this batch effect. Natural extensions are several seeds for the
+VAEs, a tuned latent size, a batch-aware VAE (sample as covariate) and a
+quantitative mixing score.
+
+\section{Summary}
+
+On single-cell CUT\&Tag data of two histone marks, LSI and spectral embeddings
+recover the 18 annotated cell types with a balanced accuracy of 0.97 to 0.98
+and a Leiden ARI of about 0.9. PeakVI and PoissonVI, evaluated on the same
+matrices and folds, stay below them in classification and clustering,
+slightly on H3K27ac and clearly on the sparser H3K27me3, and the gap is not due to their smaller
+size. PoissonVI, which models fragment counts, is consistently better than
+PeakVI. For this data size, a well-designed linear baseline remains the
+stronger choice. The code, trained models and every number of this report are
+available at
+\url{https://github.com/JeanErard/Learning-Compact-Embeddings-of-Single-Cell-Histone-PTMs}.
+
+\section*{Ethical Risks}
+
+The data come from mouse brain tissue published by their
+authors~\cite{bartosovic2023}, so this project raises no direct risk for human
+privacy. Applied to human tissue, the same pipeline would process sequencing
+reads that carry identifying genetic variants, which would require informed
+consent and controlled access to the data, the embeddings and the trained
+models.
+
+The main risk is over-interpretation. We evaluate embeddings against cell-type
+labels that are themselves the output of the authors' analysis: a method that
+matches them is not necessarily closer to the biology, and rare or unannotated
+cell states count as errors. Our results also come from a single dataset, a
+single seed and a preprocessing chosen with the labels and the LSI. Presenting
+them as a general ranking of linear versus deep methods could mislead other
+researchers in their choice of method. We mitigate this by stating these
+limitations, reporting the variability over folds, and releasing the code, the
+trained models and all results so that others can verify and extend the
+comparison.
+
+The stakeholders are mainly researchers who rely on such benchmarks, and
+indirectly the studies built on them; we see no direct harm to individuals.
+The computational cost was small, about ten GPU-minutes to train the four
+models.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\appendix
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{umap_cell_types}
+  \caption{UMAP of each embedding, coloured by annotated cell type.}
+  \label{fig:umap}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{classifier_comparison}
+  \caption{Balanced accuracy of the five classifiers on each embedding
+    (mean\,$\pm$\,sd over the outer folds).}
+  \label{fig:classifiers}
+\end{figure*}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{preprocessing_grid_ARI_leiden}
+  \caption{Leiden ARI of the 49-dimensional LSI over the preprocessing grid
+    (bin size $\times$ prevalence threshold); the chosen setting is outlined.}
+  \label{fig:grid}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\columnwidth]{vi_training_curves}
+  \caption{Training and validation loss (negative ELBO per cell) of the four
+    VAEs; the dashed line marks the epoch whose weights are kept.}
+  \label{fig:training}
+\end{figure}
+
+\section*{Use of AI Tools}
+
+We used Claude Code (Anthropic), an AI coding assistant, to
+refactor the code and to write a first version of the plotting functions, the notebook explanations, the README and a first draft of this report. Each change was reviewed before being applied, every number was checked against the result
+files and the references against PubMed; this review caught several errors,
+such as overstated claims. The scientific choices and conclusions are the
+team's.
+
+\end{document}
