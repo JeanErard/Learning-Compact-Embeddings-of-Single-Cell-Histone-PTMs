@@ -1,0 +1,6 @@
+# Store and check out every text file with LF line endings, whatever the OS,
+# so that commits from Windows do not rewrite whole files.
+* text=auto eol=lf
+*.png binary
+*.npz binary
+*.pt binary
