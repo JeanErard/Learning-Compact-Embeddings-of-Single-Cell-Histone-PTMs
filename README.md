@@ -93,8 +93,9 @@ Data/
 
 ## Trained models
 
-The four trained VAEs (~390 MB) are attached to the GitHub Release `models-v1`.
-To download them into `scvi_models/`:
+The four trained VAEs (~390 MB) are attached to the GitHub Release
+[`models-v1`](https://github.com/JeanErard/Learning-Compact-Embeddings-of-Single-Cell-Histone-PTMs/releases/tag/models-v1)
+(file `scvi_models.tar.gz`). To download and unpack them into `scvi_models/`:
 
 ```bash
 python download_models.py
