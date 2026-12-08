@@ -236,6 +236,7 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
         ax.set_xticks(np.arange(len(models)), [CLASSIFIER_SHORT[m] for m in models])
         ax.grid(axis="x", visible=False)
         ax.set_title(mark)
+        ax.set_xlabel("Classifier")
         ax.set_ylim(np.floor(lo * 20) / 20, 1.0)
     axes[0].set_ylabel("Balanced accuracy (5-fold nested CV)")
     axes[-1].legend(loc="lower left", bbox_to_anchor=(1.0, 0.0), labelcolor=INK_2)
@@ -244,6 +245,16 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
 
 
 # ===== UMAP =====
+def _umap_axes(ax):
+    """Boxed UMAP panel without ticks (UMAP coordinates have no unit)."""
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.grid(False)
+    for side in ("left", "bottom", "top", "right"):
+        ax.spines[side].set_visible(True)
+        ax.spines[side].set_color(AXIS)
+
+
 def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, seed=SEED):
     """UMAP of every embedding (columns) for every mark (rows), coloured by color_key.
 
@@ -272,21 +283,96 @@ def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, see
                     mx, my = np.median(xy[labels == g], axis=0)
                     ax.text(mx, my, g, fontsize=4.5, ha="center", va="center", color=INK,
                             bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.7))
-            ax.set_xticks([])
-            ax.set_yticks([])
-            ax.grid(False)
-            for side in ("left", "bottom"):
-                ax.spines[side].set_visible(False)
+            _umap_axes(ax)
             if r == 0:
                 ax.set_title(_label(emb))
+            if r == len(marks) - 1:
+                ax.set_xlabel("UMAP 1")
             if c == 0:
-                ax.set_ylabel(mark, color=INK, fontsize=8)
+                ax.set_ylabel(f"$\\bf{{{mark}}}$\nUMAP 2")
     handles = [plt.Line2D([], [], ls="", marker="o", ms=4, color=colors[g], label=g) for g in groups]
     fig.tight_layout()
     # legend below the panels, so that the figure keeps the page width
     fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0),
-               ncol=min(len(groups), 9), title=color_key, labelcolor=INK_2, fontsize=6,
+               ncol=min(len(groups), 9),
+               title="Annotated cell type" if color_key == LABEL_KEY else color_key.capitalize(), labelcolor=INK_2, fontsize=6,
                title_fontsize=6, handletextpad=0.2, columnspacing=1.0)
+    return fig
+
+
+def plot_umap_types_and_clusters(adata, emb_key, cluster_key, label_key=LABEL_KEY, seed=SEED,
+                                 title=None):
+    """UMAP of one embedding, coloured by annotated type (left) and by cluster (right).
+
+    Each group is named at its median position. The cluster panel shows, for each
+    cluster, the annotated type that holds most of its cells, to read the
+    agreement between the two partitions.
+    """
+    from clustering import compute_umap
+
+    xy = compute_umap(adata, rep=emb_key, seed=seed)
+    types = adata.obs[label_key].astype(str).to_numpy()
+    clusters = adata.obs[cluster_key].astype(str).to_numpy()
+    cmap = plt.get_cmap("tab20")
+    fig, axes = plt.subplots(1, 2, figsize=(3.5, 1.8))
+    for ax, labels, name in zip(axes, (types, clusters), ("Annotated cell types", "Leiden clusters")):
+        groups = sorted(np.unique(labels), key=lambda g: (len(g), g) if g.isdigit() else (0, g))
+        colors = {g: cmap(i % 20) for i, g in enumerate(groups)}
+        ax.scatter(xy[:, 0], xy[:, 1], s=0.5, c=[colors[g] for g in labels], linewidths=0,
+                   rasterized=True)
+        for g in groups:
+            mx, my = np.median(xy[labels == g], axis=0)
+            if labels is clusters:   # cluster number and its majority type
+                major = pd.Series(types[labels == g]).value_counts().index[0]
+                text = f"{g}:{major}"
+            else:
+                text = g
+            ax.text(mx, my, text, fontsize=3.8, ha="center", va="center", color=INK,
+                    bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.7))
+        _umap_axes(ax)
+        ax.set_title(name)
+        ax.set_xlabel("UMAP 1")
+        ax.set_ylabel("UMAP 2")
+    if title:
+        fig.suptitle(title, fontsize=8)
+    fig.tight_layout()
+    return fig
+
+
+# ===== Embedding dimension =====
+SWEEP_METRICS = {"macro_f1": "Macro F1 (logreg)", "balanced_accuracy": "Balanced accuracy (logreg)",
+                 "ARI_leiden": "ARI (Leiden)", "NMI_leiden": "NMI (Leiden)", "ASW": "ASW (cell types)",
+                 "cLISI": "cLISI (lower is better)"}
+
+
+def plot_dimension_sweep(sweep, metrics=("macro_f1", "ARI_leiden"), marks=None, chosen=None):
+    """Scores of an embedding vs its number of dimensions (dimension_sweep.dimension_sweep).
+
+    One panel per metric, one line per mark (marks: subset to draw, default all);
+    classification scores show the mean and std over the outer folds. `chosen`
+    (optional) marks a size with a dotted line.
+    """
+    marks = marks or list(dict.fromkeys(sweep["mark"]))
+    width = 3.5 if len(metrics) <= 2 else 7.2
+    fig, axes = plt.subplots(1, len(metrics), figsize=(width, 1.6 if len(metrics) <= 2 else 1.45))
+    for ax, metric in zip(np.atleast_1d(axes), metrics):
+        for mark, color in zip(marks, CATEGORICAL):
+            s = sweep[sweep["mark"] == mark].sort_values("n_dims")
+            std = s[metric + "_std"] if metric + "_std" in s else None
+            ax.errorbar(s["n_dims"], s[metric], yerr=std, marker="o", ms=3, color=color,
+                        elinewidth=0.8, capsize=0, label=mark)
+        if chosen:
+            ax.axvline(chosen, color=AXIS, ls=":", lw=1)
+        ax.set_xscale("log")
+        # every size is a marker; only well-spaced sizes are labelled (log axis)
+        labelled = (2, 5, 10, 20, 30, 49) if len(metrics) <= 2 else (2, 5, 10, 20, 49)
+        ticks = [t for t in sorted(sweep["n_dims"].unique()) if t in labelled]
+        ax.set_xticks(ticks, [str(t) for t in ticks])
+        ax.minorticks_off()
+        ax.set_xlabel(f"{_label(sweep['embedding'].iloc[0])} dimensions")
+        ax.set_ylabel(SWEEP_METRICS.get(metric, metric))
+    np.atleast_1d(axes)[0].legend(labelcolor=INK_2, loc="lower right")
+    fig.tight_layout()
     return fig
 
 
@@ -306,6 +392,29 @@ def per_class_f1(predictions, model, emb_keys, marks=None):
             counts = p["y_true"].value_counts()
             rows += [{"mark": mark, "embedding": emb, "cell_type": c, "n_cells": int(counts[c]),
                       "F1": v} for c, v in zip(classes, f1)]
+    return pd.DataFrame(rows)
+
+
+def per_class_depth_correlation(adatas, f1_table, label_key=LABEL_KEY):
+    """Does the per-class F1 of each embedding follow the reads per cell of the class?
+
+    For each mark, the median number of reads per cell of every class (raw
+    counts after preprocessing) is compared with the per-class F1 (Spearman
+    correlation over the classes). Also returns the correlation with class size.
+    """
+    from scipy.stats import spearmanr
+
+    rows = []
+    for mark, adata in adatas.items():
+        depth = pd.Series(np.asarray(adata.X.sum(axis=1)).ravel(),
+                          index=adata.obs[label_key].astype(str).to_numpy())
+        median_depth = depth.groupby(level=0).median()
+        sub = f1_table[f1_table["mark"] == mark]
+        for emb, e in sub.groupby("embedding", sort=False):
+            e = e.set_index("cell_type")
+            rows.append({"mark": mark, "embedding": emb,
+                         "rho_F1_depth": spearmanr(e["F1"], median_depth.loc[e.index])[0],
+                         "rho_F1_size": spearmanr(e["F1"], e["n_cells"])[0]})
     return pd.DataFrame(rows)
 
 
@@ -333,9 +442,13 @@ def plot_per_class_f1(f1_table, emb_keys):
             ax.tick_params(axis="y", left=False)
         ax.grid(False)
         ax.set_title(mark)
+        ax.set_xlabel("Embedding")
+        if k == 0:
+            ax.set_ylabel("Cell type (number of cells)")
         for side in ("left", "bottom"):
             ax.spines[side].set_visible(False)
-    fig.colorbar(im, ax=axes[0].tolist(), shrink=0.6, label="F1 score (values < 0.5 shown as 0.5)")
+    fig.colorbar(im, ax=axes[0].tolist(), shrink=0.6,
+                 label="F1 score (colour scale clipped at 0.5;\nthe printed values are exact)")
     return fig
 
 
