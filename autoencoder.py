@@ -58,14 +58,29 @@ TRAIN_KWARGS = dict(
 
 # ===== Data checks =====
 def check_counts(adata, layer=None):
-    """Print a summary of the count matrix and return it as a dict.
+    """
+    Print a summary of the count matrix and return it as a dict.
 
     Read counts from paired-end CUT&Tag count both Tn5 insertions of a fragment,
     so most non-zero values are even (2, 4, ...). Fragment counts are mostly 1.
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object containing the count matrix of interest.
+    layer : string, optional
+        The layer of the AnnData object to check (adata.layers['layer']). If None, uses the main count matrix (adata.X). Default is None.
+
+    Returns
+    -------
+    dict 
+        A dictionary containing summary statistics of the count matrix (n_cells, n_bins, density, max value, ...).
+        The summary is also printed to the console.
     """
     X = adata.layers[layer] if layer else adata.X
     values = X.data if sparse.issparse(X) else np.asarray(X).ravel()
     values = values[values != 0]
+    # Compute summary statistics
     summary = {
         "n_cells": adata.n_obs,
         "n_bins": adata.n_vars,
@@ -84,10 +99,22 @@ def check_counts(adata, layer=None):
 
 
 def add_fragment_layer(adata, layer="fragments"):
-    """Add adata.layers[layer] = approximate fragment counts, ceil(reads / 2).
-
+    """
+    Add adata.layers[layer] = approximate fragment counts, ceil(reads / 2).
     Apply it AFTER merging bins: a fragment whose two ends fall into the same
     merged bin then counts exactly once.
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object containing the count matrix to convert in fragment counts.
+    layer : string, optional
+        The layer key in which to store the fragment counts (adata.layers['layer']). Default is 'fragments'.
+    
+    Returns
+    -------
+    AnnData
+        The same AnnData object with the new layer containing the fragment counts.
     """
     scvi.data.reads_to_fragments(adata, fragment_layer=layer)
     return adata
@@ -100,17 +127,29 @@ def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
 
     Parameters
     ----------
-    model_name : "peakvi" or "poissonvi" (see VI_MODELS)
-    n_latent : dimension of the latent space (embedding)
-    batch_key : column of adata.obs used as batch covariate (e.g. "sample"),
-        None for no batch correction
-    emb_key : key of adata.obsm for the embedding, default f"X_{model_name}"
-    save_dir : if given, the model is saved in save_dir/emb_key (weights only,
-        not the AnnData)
-    model_kwargs, train_kwargs : passed to the model constructor / model.train,
-        train_kwargs override TRAIN_KWARGS
-
-    Returns the trained model (model.history holds the training curves).
+    adata : AnnData
+        The AnnData object containing the count matrix to train the model on.
+    model_name : list of string
+        The name of the model to train : "peakvi" or "poissonvi" (see VI_MODELS)
+    n_latent : int, optional
+        The dimension of the latent space (embedding). Default is N_LATENT.
+    batch_key : string, optional
+        The column of adata.obs used as batch covariate (e.g. "sample"). If None, no batch correction. Default is None.
+    seed : int, optional
+        Random seed for reproducibility. Default is SEED.
+    emb_key : string, optional
+        The key of adata.obsm for the embedding. If None, uses f"X_{model_name}". Default is None.
+    save_dir : string, optional
+        The directory where the model will be saved (in save_dir/emb_key), store only the weights of the model. If None, model not saved. Default is None.
+    model_kwargs : dict, optional
+        Additional keyword arguments to construct the model with. Default is None.
+    train_kwargs : dict, optional 
+        Additional keyword arguments to train the model with. Default is None (uses TRAIN_KWARGS).
+        
+    Returns
+    -------
+    scvi.model.VAE
+        The trained model (model.history holds the training curves).
     """
     model_cls = VI_MODELS[model_name]
     layer = INPUT_LAYER[model_name]
@@ -139,9 +178,25 @@ def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
 
 
 def load_vi(adata, model_name, save_dir, emb_key=None):
-    """Reload a model saved by train_vi and store its embedding in adata.obsm.
-
+    """
+    Reload a model saved by train_vi and store its embedding in adata.obsm.
     adata must contain the same bins as at training time (same preprocessing).
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object in which to load the embedding.
+    model_name : list of string
+        The name of the model to load : "peakvi" or "poissonvi" (see VI_MODELS).
+    save_dir : string, optional
+        The directory where the model is loaded (save_dir/emb_key).
+    emb_key : string, optional
+        The key of adata.obsm for the embedding. If None, uses f"X_{model_name}". Default is None.
+            
+    Returns
+    -------
+    scvi.model.VAE
+        The reloaded model (model.history holds the training curves).
     """
     layer = INPUT_LAYER[model_name]
     emb_key = emb_key or f"X_{model_name}"
@@ -154,10 +209,29 @@ def load_vi(adata, model_name, save_dir, emb_key=None):
 
 
 def train_or_load_vi(adata, model_name, save_dir, retrain=False, **kwargs):
-    """Load the saved model if it exists (and retrain is False), otherwise train it.
+    """
+    Load the saved model if it exists (and retrain is False), otherwise train it.
 
     kwargs are passed to train_vi. A saved model is only reloaded if it has the
     requested n_latent; otherwise an error asks to retrain.
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object in which to train the model orload the embedding.
+    model_name : list of string
+        The name of the model to train or load : "peakvi" or "poissonvi" (see VI_MODELS).
+    save_dir : string, optional
+        The directory where the model is loaded or where it will be saved (save_dir/emb_key).
+    retrain : bool, optional
+        If True, the model will be retrained. If False and it exists a saved model (in save_dir/emb_key), it will be reloaded. Default is False.
+    kwargs : dict, optional
+        Additional keyword arguments to pass to train_vi (n_latent, batch_key, seed, emb_key, model_kwargs, train_kwargs).
+               
+    Returns
+    -------
+    scvi.model.VAE
+        The trained or loaded model (model.history holds the training curves).
     """
     emb_key = kwargs.get("emb_key") or f"X_{model_name}"
     if not retrain and (Path(save_dir) / emb_key / "model.pt").exists():
@@ -175,10 +249,25 @@ def train_or_load_vi(adata, model_name, save_dir, retrain=False, **kwargs):
 
 # ===== Training curves =====
 def plot_history(model, title=None, ax=None):
-    """Plot the train and validation ELBO per epoch (model.history).
+    """
+    Plot the train and validation ELBO per epoch (model.history).
 
     scvi logs the negative ELBO (a loss: lower is better), averaged per cell,
     with the full KL term (no warm-up weight), so both curves are comparable.
+    
+    Parameters
+    ----------
+    model : scvi.model.VAE
+        The model for which to plot the training and validation curve.
+    title : string, optional
+        The title of the plot. If None, uses the model class name. Default is None.
+    ax : matplotlib.axes.Axes, optional
+        The axes on which to plot. If None, creates a new figure and axes. Default is None.
+                   
+    Returns
+    -------
+    matplotlib.axes.Axes
+        The axes on which the plot is drawn. 
     """
     hist = model.history
     if ax is None:

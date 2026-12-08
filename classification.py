@@ -33,11 +33,22 @@ CACHE_KEYS = ["mark", "embedding", "model"]
 
 # ===== Classifier catalogue =====
 def get_models(random_state=SEED):
-    """Classifier catalogue: {name: (estimator, hyperparameter grid)}.
+    """
+    Classifier catalogue: {name: (estimator, hyperparameter grid)}.
 
     Scale-sensitive models (logreg, kNN, SVM, MLP) have a StandardScaler in their
     Pipeline: it is fitted on the training set of each fold only.
     To add a model, just add an entry here.
+    
+    Parameters
+    ----------
+    random_state : int, optional
+        Random seed for reproducibility. Default is SEED.
+        
+    Returns
+    -------
+    dict
+        A dictionary with classifier names as keys and tuples of (pipeline, hyperparameter grid) as values.
     """
     return {
         # Linear probe: what the embedding separates linearly
@@ -105,7 +116,29 @@ CLASSIFIER_NAMES = list(get_models())
 
 
 def tune_model(name, X_train, y_train, inner_splits=N_INNER_FOLDS, random_state=SEED, n_jobs=-1):
-    """Grid search with inner CV on the training set only, then refit on the whole training set."""
+    """
+    Grid search with inner CV on the training set only, then refit on the whole training set.
+    
+    Parameters
+    ----------
+    name : string
+        The name of the classifier to tune. Must be one ot the keys in get_models(), else a KeyError is raised.
+    X_train : array-like
+        The training data (features).
+    y_train : array-like
+        The training labels (target).
+    inner_splits : int, optional
+        Number of folds for the inner cross-validation. Default is N_INNER_FOLDS.
+    random_state : int, optional
+        Random seed for reproducibility. Default is SEED.
+    n_jobs : int, optional
+        Number of jobs to run in parallel for the grid search. Default is -1 (use all available cores).
+        
+    Returns
+    -------
+    GridSearchCV object
+        The fitted GridSearchCV object, which contains the best estimator and the results of the grid search.
+    """
     models = get_models(random_state)
     if name not in models:
         raise KeyError(f"Unknown model '{name}'. Available: {list(models)}")
@@ -122,8 +155,24 @@ def tune_model(name, X_train, y_train, inner_splits=N_INNER_FOLDS, random_state=
 def evaluate_model(adata, model_name, emb_key="X_lsi", label_key=LABEL_KEY, verbose=True):
     """Nested CV of one classifier on one embedding.
 
-    Returns (per-fold scores as a DataFrame, predicted label of every cell, each
-    cell being predicted by the model trained without its fold).
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object containing the embedding (in adata.obsm) and the labels (in adata.obs) for classification.
+    model_name : string
+        The name of the classifier to evaluate. Must be one ot the keys in get_models(), else a KeyError is raised.
+    emb_key : string, optional
+        The key of adata.obsm for the embedding to evaluate. Default is 'X_lsi'.
+    label_key : string, optional
+        The key of adata.obs for the labels to predict. Default is LABEL_KEY.
+    verbose : bool, optional
+        If True, prints the balanced accuracy and macro F1 score for each fold (+ time to tune and evaluate). Default is True.
+        
+    Returns
+    -------
+    DataFrame, numpy.ndarray
+        A DataFrame containing the per-fold scores (balanced accuracy, macro F1, best hyperparameters,...) and
+        a numpy array containing the predicted labels for every cell (predicted on the test fold).
     """
     if "fold" not in adata.obs:
         raise KeyError("adata.obs['fold'] not found: call split.add_folds first")
@@ -162,10 +211,34 @@ def evaluate_model(adata, model_name, emb_key="X_lsi", label_key=LABEL_KEY, verb
 
 
 def _read_cache(path):
+    """Read a CSV cache if it exists.
+    
+    Parameters
+    ----------
+    path : Path
+        The path to the CSV file to read.
+        
+    Returns
+    -------
+    DataFrame or None
+        The DataFrame read from the CSV file, or None if the file does not exist.
+    """
     return pd.read_csv(path) if path.exists() else None
 
 
 def _append(df, path):
+    """Append a DataFrame to a CSV file, creating the file if it does not exist.
+    
+    Parameters
+    ----------
+    df : DataFrame
+        The DataFrame to append to the CSV file.
+    path : Path
+        The path to the CSV file to append to.
+        
+    Returns
+    -------
+    None. Appends the DataFrame to the CSV file at the given path, creating the file if it does not exist."""
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(path, mode="a", header=not path.exists(), index=False)
 
@@ -173,16 +246,32 @@ def _append(df, path):
 def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
                         per_fold_csv=PER_FOLD_CSV, predictions_csv=PREDICTIONS_CSV,
                         overwrite=False, verbose=True):
-    """Nested CV of every classifier on every embedding of every mark, with a CSV cache.
+    """
+    Nested CV of every classifier on every embedding of every mark, with a CSV cache.
 
-    adatas : {mark: AnnData} with the embeddings in obsm and obs["fold"]
-    emb_keys, model_names : embeddings and classifiers to evaluate
-        (default classifiers: all of CLASSIFIER_NAMES)
-    Combinations already in per_fold_csv are not recomputed (unless overwrite).
-    Each new combination is appended to the CSVs as soon as it is done, so an
-    interrupted run loses at most one combination.
+    Parameters 
+    ----------
+    adatas : dict of AnnData
+        A dictionary with histone marks as keys and AnnDat objects as values, each containing the embeddings in adata.obsm and the folds in adata.obs["fold"]
+    emb_keys : list of strings
+        The keys of adata.obsm for the embeddings to evaluate.
+    model_names : list of strings, optional
+        The names of the classifiers to evaluate. If None, all classifiers in CLASSIFIER_NAMES are evaluated. Default is None.
+    label_key : string, optional
+        The key of adata.obs for the labels to predict. Default is LABEL_KEY.
+    per_fold_csv : Path, optional
+        The path to the CSV file to store the per-fold scores. Default is PER_FOLD_CSV.
+    predictions_csv : Path, optional
+        The path to the CSV file to store the out-of-fold predictions. Default is PREDICTIONS_CSV.
+    overwrite : bool, optional
+        If True, the CSV files (per_fold_csv and predictions_csv) are overwritten. If False, only missing combinations are computed and appended to the CSV. Default is False
+    verbose : bool, optional
+        If True, prints the per-fold balanced accuracy mean and standard deviation (+ time to evaluate). Default is True.
 
-    Returns the per-fold scores of the requested combinations.
+    Returns
+    -------
+    DataFrame
+        The per-fold scores of the requested combinations (mark, embedding, and model).
     """
     model_names = model_names or CLASSIFIER_NAMES
     if overwrite:
@@ -218,20 +307,63 @@ def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
 
 
 def summarize(per_fold):
-    """Mean and standard deviation over the outer folds, per (mark, embedding, model)."""
+    """
+    Mean and standard deviation over the outer folds, per (mark, embedding, model).
+    
+    Parameters
+    ----------
+    per_fold : DataFrame
+        The DataFrame of the per-fold scores for the different combinaison (mark, embedding, model).
+        
+    Returns
+    -------
+    DataFrame
+        A DataFrame containing the balanced accuracy mean and standard deviation pre combination (mark, embedding, model).
+    """
     return (per_fold.groupby(CACHE_KEYS, sort=False)[["balanced_accuracy", "macro_f1"]]
             .agg(["mean", "std"]))
 
 
 def load_predictions(predictions_csv=PREDICTIONS_CSV):
-    """Cached out-of-fold predictions (one row per cell, mark, embedding and classifier)."""
+    """
+    Cached out-of-fold predictions (one row per cell, mark, embedding and classifier).
+    
+    Parameters
+    ----------
+    predictions_csv : Path, optional
+        The path to the CSV file where to read the out-of-fold predictions. Default is PREDICTIONS_CSV.
+        
+    Returns
+    -------
+    DataFrame
+        A DataFrame of the read out-of-fold predictions.
+    """
     return pd.read_csv(predictions_csv)
 
 
 def top_confusions(predictions, mark, embedding, model, n=5):
-    """The n most frequent errors (true type -> predicted type) of one classifier.
+    """
+    The n most frequent errors (true type -> predicted type) of one mark, one embedding and one classifier.
 
     `share` is the fraction of the true type's cells sent to the predicted type.
+    
+    Parameters
+    ----------
+    predictions : DataFrame
+        The Dataframe containing the true label and the prediction label per combination (mark, embedding, model).
+    mark : string
+        The name of the histone mark of interest ('H3K27ac' or 'H3K27me3').
+    embedding : string
+        The name of the embedding of interest (e.g. 'X_lsi').
+    model : string
+        The name of the classifier of interest (e.g. 'logreg')
+    n = int, optional
+        The number of most frequent errors. Default is 5.
+        
+    Returns
+    -------
+    DataFrame
+        A DataFrame of the n most frequent errors for the specific mark, embedding and classifier.
     """
     p = predictions[(predictions["mark"] == mark) & (predictions["embedding"] == embedding)
                     & (predictions["model"] == model)]

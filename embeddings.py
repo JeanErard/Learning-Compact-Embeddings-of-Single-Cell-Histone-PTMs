@@ -30,41 +30,109 @@ TRUNCATED_KEYS = (f"X_lsi_{N_LATENT}", f"X_spectral_{N_LATENT}")
 
 
 def preprocess_all(raw_adatas, bin_factor=BIN_FACTOR, min_cells=MIN_CELLS):
-    """{mark: raw AnnData} -> {mark: preprocessed AnnData} (merged and filtered bins)."""
+    """
+    Process the anndata from all marks (merged and filtered bins).
+    
+    Parameters
+    ----------
+    raw_adatas : dict of AnnData
+        A dictionary with histone marks as keys and AnnData objects as values.
+    bin_factor : int, optional
+        The factor by which to increase the bin size. If 1, no merging is done. Default is BIN_FACTOR.
+    min_cells : int, optional
+        Minimum number of cells in which a bin must be non-zero to be kept. Default is MIN_CELLS.
+        
+    Returns
+    -------
+    dict of AnnData
+        A dictionary with histone marks as keys and preprocessed AnnData objects as values.
+    """
     return {mark: preprocess(adata, bin_factor=bin_factor, min_cells=min_cells)
             for mark, adata in raw_adatas.items()}
 
 
 def add_lsi(adatas, n_components=N_LSI):
-    """Add obsm["X_lsi"] (and layers["tfidf"]) to every preprocessed AnnData."""
+    """
+    Compute LSI embeddings (store in obsm["X_lsi"], and TF-IDF in layers["tfidf"]) for every preprocessed AnnData.
+    
+    Parameters
+    ----------
+    adatas : dict of AnnData
+        A dictionary with histone marks as keys and preprocessed AnnData objects as values.
+    n_components : int, optional
+        Number of LSI components to compute. Default is N_LSI.
+            
+    Returns
+    -------
+    None. LSI embeddings are stored in obsm["X_lsi"] of each AnnData object (TF-IDF in layers["tfidf"]).
+    """
+    
     for adata in adatas.values():
         LSI(adata, n_components=n_components)
-    return adatas
+    #return adatas
 
 
 def add_spectral(adatas, n_components=N_SPECTRAL, random_state=SEED):
-    """Add obsm["X_spectral"] to every preprocessed AnnData.
-
-    Computed on a copy because spectral_embedding converts X to float64 in
-    place; only the embedding and its eigenvalues are copied back.
+    """
+    Compute spectral embeddings (store in obsm["X_spectral"], eigenvalues in uns["spectral_eigenvalue"]) for every preprocessed AnnData.
+    Computed on a copy because spectral_embedding converts X to float64 inplace; only the embedding and its eigenvalues are copied back.
+    
+    Parameters
+    ----------
+    adatas : dict of AnnData
+        A dictionary with histone marks as keys and preprocessed AnnData objects as values.
+    n_components : int, optional
+        Number of spectral components to compute. Default is N_SPECTRAL.
+    random_state : int, optional
+        Random seed for reproducibility. Default is SEED.
+                
+    Returns
+    -------
+    None. Spectral embeddings are stored in obsm["X_spectral"] of each AnnData object (eigenvalues in uns["spectral_eigenvalue"]).
     """
     for adata in adatas.values():
+        #avoid converting X to float64 inplace
         tmp = adata.copy()
         spectral_embedding(tmp, n_components=n_components,
                            random_state=random_state, verbose=False)
         adata.obsm["X_spectral"] = tmp.obsm["X_spectral"]
         adata.uns["spectral_eigenvalue"] = tmp.uns["spectral_eigenvalue"]
-    return adatas
+    #return adatas
 
 
 def add_vi(adatas, model_names=None, n_latent=N_LATENT, batch_key=None,
            save_dir=MODELS_DIR, retrain=False, seed=SEED, return_models=False):
-    """Add the VAE embeddings (obsm["X_peakvi"], obsm["X_poissonvi"]).
-
+    """
+    Add the VAE embeddings (obsm["X_peakvi"], obsm["X_poissonvi"]).
     Models are reloaded from save_dir/<mark>/ if they exist (fast), trained and
     saved otherwise (see vi_embeddings.ipynb); retrain=True forces training.
     With batch_key (e.g. "sample") the keys get a "_batch" suffix.
     With return_models=True, returns (adatas, {(mark, model_name): model}).
+    
+    Parameters
+    ----------
+    adatas : dict of AnnData
+        A dictionary with histone marks as keys and preprocessed AnnData objects as values.
+    model_names : list of string, optional
+        List of model names to use (train or load). If None, uses all available models (PEAKVI, POISSONVI).
+    n_latent : int, optional
+        Number of latent dimensions for the VAE. Default is N_LATENT.
+    batch_key : string, optional
+        Key in adata.obs to use for batch correction. If provided, the embeddings will have a "_batch" suffix. Default is None.
+    save_dir : string, optional
+        Directory to save or load the trained models. Default is MODELS_DIR.
+    retrain : bool, optional
+        If True, retrains the models even if they exist in save_dir. Default is False
+    seed : int, optional
+        Random seed for reproducibility. Default is SEED.
+    return_models : bool, optional
+        If True, returns a tuple (adatas, models) where models is a dictionary with keys (mark, model_name) and values the trained models. Default is False.
+                    
+    Returns
+    -------
+    dict of AnnData
+        The updated AnnData objects with the new embeddings.
+        If return_models is True, also returns a dictionary of trained models.
     """
     # Imported here: LSI and spectral work without scvi-tools installed
     from autoencoder import VI_MODEL_NAMES, train_or_load_vi
@@ -81,10 +149,26 @@ def add_vi(adatas, model_names=None, n_latent=N_LATENT, batch_key=None,
 
 
 def add_truncated_embedding(adata, emb_key, n_dims=N_LATENT, new_key=None):
-    """Add obsm[new_key] = first n_dims columns of obsm[emb_key]; return new_key.
-
+    """
+    Add obsm[new_key] = first n_dims columns of obsm[emb_key].
     Columns of X_lsi and X_spectral are sorted by decreasing singular value /
     eigenvalue, so the first ones carry the most signal.
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object with the embedding to truncate.
+    emb_key : string
+        The key in adata.obsm of the embedding to truncate
+    n_dims : int, optional
+        Number of dimensions of the truncated embedding. Default is N_LATENT.
+    new_key : string, optional
+        The key in adata.obsm to store the truncated embedding. If not provided, a default key will be used (based on emb_key and n_dims).
+                    
+    Returns
+    -------
+    string
+        The key in adata.obsm of the truncated embedding.
     """
     new_key = new_key or f"{emb_key}_{n_dims}"
     adata.obsm[new_key] = adata.obsm[emb_key][:, :n_dims]
@@ -93,10 +177,28 @@ def add_truncated_embedding(adata, emb_key, n_dims=N_LATENT, new_key=None):
 
 def build_embeddings(raw_adatas=None, spectral=True, vi=True, truncated=True,
                      retrain=False):
-    """Load the data (unless raw_adatas is given) and compute every embedding.
-
-    Returns {mark: AnnData} with all embeddings in obsm, the grouped labels
-    (obs["cell_type_grouped"]) and the cross-validation folds (obs["fold"]).
+    """
+    Load the data (unless raw_adatas is given), preprocess it (using basic configs from config.py), and compute every embedding (LSI, spectral, PEAKVI, POISSONVI).
+    LSI embeddings are always computed first. In addition, cell types are grouped (obs["cell_type_grouped"]) and cross-validation folds are added (obs["fold"]).
+    
+    Parameters
+    ----------
+    raw_adatas : dict of AnnData, optional
+        A dictionary with histone marks as keys and preprocessed AnnData objects as values. If not provided, the data will be loaded using loading.load_data().
+    spectral : bool, optional
+        If True, computes the spectral embedding. Default is True.
+    vi : bool, optional
+        If True, computes the PEAKVI and POISSONVI embeddings. Default is True.
+    truncated : bool, optional
+        If True, computes truncated embeddings for LSI and spectral embeddings. Default is True.
+    retrain : bool, optional
+          If True, retrains the VAE models (PEAKVI and POISSONVI). Default is False.              
+        
+    Returns
+    -------
+    dict of AnnData
+        A dictionary with histone marks as keys and AnnData objects with all embeddings in obsm as values. 
+        The obs["cell_type_grouped"] and obs["fold"] are also added.
     """
     adatas = preprocess_all(raw_adatas if raw_adatas is not None else load_data())
     add_lsi(adatas)
