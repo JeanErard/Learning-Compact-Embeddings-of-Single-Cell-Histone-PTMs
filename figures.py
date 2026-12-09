@@ -96,207 +96,309 @@ def _label(emb_key):
 
 # ===== Summary table =====
 SUMMARY_METRICS = {
-    "bal_acc_logreg": "Bal. acc.\n(logreg)",
-    "bal_acc_knn": "Bal. acc.\n(kNN)",
-    "ARI_leiden": "ARI\n(Leiden)",
-    "ASW": "ASW\n(cell types)",
+    "n_dims": "Dim.",
+    "bal_acc_logreg": "Bal. acc.",
+    "f1_logreg": "F1",
+    "ARI_leiden": "ARI",
+    "NMI_leiden": "NMI",
+    "ARI_kmeans": "ARI",
+    "NMI_kmeans": "NMI",
+    "ASW": "ASW",
 }
 
 
 def summary_table(per_fold, clustering, emb_keys, marks=None):
     """One row per (mark, embedding) with the key numbers of the report.
 
-    per_fold : per-fold classification scores (classification.evaluate_embeddings)
-    clustering : clustering scores (clustering_scores.score_embeddings)
-    Balanced accuracies are mean and std over the outer folds.
+    Classification: balanced accuracy and macro-F1 of logistic regression.
+    Clustering agreement: ARI and NMI for Leiden and K-means.
+    Cell-type separation: ASW of annotated cell types.
     """
+
     marks = marks or list(dict.fromkeys(clustering["mark"]))
     rows = []
+
     for mark in marks:
         for emb in emb_keys:
-            clust = clustering[(clustering["mark"] == mark) & (clustering["embedding"] == emb)]
+
+            clust = clustering[
+                (clustering["mark"] == mark)
+                & (clustering["embedding"] == emb)
+            ]
+
             if clust.empty:
                 continue
-            row = {"mark": mark, "embedding": emb, "method": _label(emb),
-                   "n_dims": int(clust["n_dims"].iloc[0])}
-            for model in ("logreg", "knn"):
-                scores = per_fold[(per_fold["mark"] == mark) & (per_fold["embedding"] == emb)
-                                  & (per_fold["model"] == model)]["balanced_accuracy"]
-                row[f"bal_acc_{model}"] = scores.mean() if len(scores) else np.nan
-                row[f"bal_acc_{model}_std"] = scores.std() if len(scores) else np.nan
+
+            row = {
+                "mark": mark,
+                "embedding": emb,
+                "method": _label(emb),
+                "n_dims": int(clust["n_dims"].iloc[0])
+            }
+
+            # Classification: logistic regression
+            scores = per_fold[
+                (per_fold["mark"] == mark)
+                & (per_fold["embedding"] == emb)
+                & (per_fold["model"] == "logreg")
+            ]
+
+            row["bal_acc_logreg"] = scores["balanced_accuracy"].mean()
+            row["bal_acc_logreg_std"] = scores["balanced_accuracy"].std()
+
+            row["f1_logreg"] = scores["macro_f1"].mean()
+            row["f1_logreg_std"] = scores["macro_f1"].std()
+
+            # Clustering agreement: Leiden
             row["ARI_leiden"] = float(clust["ARI_leiden"].iloc[0])
+            row["NMI_leiden"] = float(clust["NMI_leiden"].iloc[0])
+
+            # Clustering agreement: K-means
+            row["ARI_kmeans"] = float(clust["ARI_kmeans"].iloc[0])
+            row["NMI_kmeans"] = float(clust["NMI_kmeans"].iloc[0])
+
+            # Cell-type separation
             row["ASW"] = float(clust["ASW"].iloc[0])
+
             rows.append(row)
+
     return pd.DataFrame(rows)
 
 
 def plot_summary_table(summary, separator_before=None, note=None):
     """Render summary_table() as a compact table figure (booktabs style).
 
-    One block of columns per mark; the best value of each column is in bold.
-    separator_before : embedding key before which a thin rule is drawn
-        (e.g. the first equal-dimension row).
+    One block of columns per mark, with grouped headers for
+    classification, clustering agreement and cell-type separation.
+
+    Best displayed value per metric and modality is in bold.
     """
+
     marks = list(dict.fromkeys(summary["mark"]))
     emb_keys = list(dict.fromkeys(summary["embedding"]))
     metrics = list(SUMMARY_METRICS)
 
-    widths = [2.1, 0.6] + [1.75, 1.75, 1.05, 1.2] * len(marks)
-    gap = 0.35                                   # space between the mark blocks
-    x_left = np.cumsum([0] + widths[:-1]).astype(float)
-    for i in range(len(marks)):                  # shift each mark block by the gap
-        x_left[2 + 4 * i:] += gap
-    total = x_left[-1] + widths[-1]
+    n_metrics = len(metrics)
     n_rows = len(emb_keys)
-    height = 3.0 + n_rows + (1 if note else 0)
 
-    fig, ax = plt.subplots(figsize=(total * 0.61, height * 0.21))
+    # Column widths: embedding name + one block per modality
+    widths = [2.1] + [
+        0.65,  # Dimension
+        1.05,  # Balanced accuracy
+        0.85,  # F1
+        0.85,  # ARI Leiden
+        0.85,  # NMI Leiden
+        0.85,  # ARI K-means
+        0.85,  # NMI K-means
+        1.00,  # ASW
+    ] * len(marks)
+
+    gap = 0.35
+
+    x_left = np.cumsum([0] + widths[:-1]).astype(float)
+
+    # Add space between modality blocks
+    for i in range(len(marks)):
+        x_left[1 + n_metrics * i:] += gap
+
+    total = x_left[-1] + widths[-1]
+
+    height = 4.5 + n_rows + (1.5 if note else 0)
+
+    fig, ax = plt.subplots(
+        figsize=(total * 0.70, height * 0.24)
+    )
+
     ax.set_xlim(0, total)
     ax.set_ylim(height, 0)
     ax.axis("off")
 
+    # ===== Helper functions =====
+
     def text(col, y, s, **kw):
         center = col >= 1
         x = x_left[col] + (widths[col] / 2 if center else 0.05)
-        ax.text(x, y, s, ha="center" if center else "left", va="center", **kw)
+
+        ax.text(
+            x, y, s,
+            ha="center" if center else "left",
+            va="center",
+            **kw
+        )
 
     def rule(y, x0=0, x1=total, lw=0.6):
-        ax.plot([x0, x1], [y, y], color=INK, lw=lw, solid_capstyle="butt")
+        ax.plot(
+            [x0, x1], [y, y],
+            color=INK,
+            lw=lw,
+            solid_capstyle="butt"
+        )
 
-    # headers
+    def group_header(c0, c1, y, label, fontsize=7,
+                     bold=False, underline=True):
+
+        x0 = x_left[c0]
+        x1 = x_left[c1] + widths[c1]
+
+        ax.text(
+            (x0 + x1) / 2,
+            y,
+            label,
+            ha="center",
+            va="center",
+            fontsize=fontsize,
+            fontweight="bold" if bold else "normal",
+            color=INK
+        )
+
+        if underline:
+            rule(
+                y + 0.35,
+                x0 + 0.05,
+                x1 - 0.05,
+                lw=0.45
+            )
+
+    # ===== Headers =====
+
     rule(0.05, lw=0.9)
-    for i, mark in enumerate(marks):
-        c0 = 2 + 4 * i
-        x0, x1 = x_left[c0], x_left[c0 + 3] + widths[c0 + 3]
-        ax.text((x0 + x1) / 2, 0.55, mark, ha="center", va="center", fontweight="bold")
-        rule(0.95, x0 + 0.05, x1 - 0.05, lw=0.45)
-    text(0, 1.75, "Embedding", color=INK_2)
-    text(1, 1.75, "Dim.", color=INK_2)
-    for i in range(len(marks)):
-        for j, metric in enumerate(metrics):
-            text(2 + 4 * i + j, 1.75, SUMMARY_METRICS[metric], color=INK_2, fontsize=6.2)
-    rule(2.55)
 
-    # body
-    best = {(mark, m): summary.loc[summary["mark"] == mark, m].max()
-            for mark in marks for m in metrics}
-    y = 3.0
+    for i, mark in enumerate(marks):
+
+        c0 = 1 + n_metrics * i
+
+        # Level 1: modality
+        group_header(
+            c0, c0 + 7,
+            0.55, mark,
+            fontsize=9,
+            bold=True
+        )
+
+        # Level 2: evaluation categories
+        group_header(
+            c0 + 1, c0 + 2,
+            1.35, "Classification"
+        )
+
+        group_header(
+            c0 + 3, c0 + 6,
+            1.35, "Clustering agreement"
+        )
+
+        group_header(
+            c0 + 7, c0 + 7,
+            1.35, "Separation",
+            fontsize=6.2
+        )
+
+        # Level 3: algorithms
+        group_header(
+            c0 + 1, c0 + 2,
+            2.15, "LogReg"
+        )
+
+        group_header(
+            c0 + 3, c0 + 4,
+            2.15, "Leiden"
+        )
+
+        group_header(
+            c0 + 5, c0 + 6,
+            2.15, "K-means"
+        )
+
+        # Level 4: individual metrics
+        for j, metric in enumerate(metrics):
+            text(
+                c0 + j,
+                3.0,
+                SUMMARY_METRICS[metric],
+                color=INK_2,
+                fontsize=7
+            )
+
+    text(0, 3.0, "Embedding", color=INK_2)
+
+    rule(3.55)
+
+    # ===== Best values per modality and metric =====
+
+    # Dimensions are excluded from the comparison.
+    # Values are rounded to match the displayed precision.
+    best = {
+        (mark, metric): summary.loc[
+            summary["mark"] == mark, metric
+        ].round(3).max()
+
+        for mark in marks
+        for metric in metrics
+        if metric != "n_dims"
+    }
+
+    # ===== Table body =====
+
+    y = 4.0
+
     for emb in emb_keys:
+
         if emb == separator_before:
             rule(y - 0.5, lw=0.3)
+
         sub = summary[summary["embedding"] == emb]
+
+        # Embedding name
         text(0, y, _label(emb))
-        text(1, y, str(int(sub["n_dims"].iloc[0])))
+
         for i, mark in enumerate(marks):
+
             r = sub[sub["mark"] == mark]
+            c0 = 1 + n_metrics * i
+
             for j, metric in enumerate(metrics):
+
                 v = r[metric].iloc[0] if len(r) else np.nan
-                if np.isnan(v):
+
+                bold = False
+
+                if pd.isna(v):
                     s = "-"
-                elif metric.startswith("bal_acc"):
-                    s = f"{v:.3f} ± {r[metric + '_std'].iloc[0]:.3f}"
+
+                elif metric == "n_dims":
+                    s = str(int(v))
+
                 else:
                     s = f"{v:.3f}"
-                bold = not np.isnan(v) and np.isclose(v, best[(mark, metric)])
-                text(2 + 4 * i + j, y, s, fontweight="bold" if bold else "normal")
+
+                    # Bold the best value, including displayed ties
+                    bold = (
+                        round(v, 3) == best[(mark, metric)]
+                    )
+
+                text(
+                    c0 + j,
+                    y,
+                    s,
+                    fontweight="bold" if bold else "normal"
+                )
+
         y += 1
+
+    # Bottom rule
     rule(y - 0.45, lw=0.9)
+
+    # Optional note
     if note:
-        ax.text(0.05, y + 0.25, note, ha="left", va="center", color=INK_2, fontsize=5.8)
-    return fig
+        ax.text(
+            0.05,
+            y + 0.35,
+            note,
+            ha="left",
+            va="center",
+            color=INK_2,
+            fontsize=5.8
+        )
 
-
-# ===== Classification =====
-def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
-    """Balanced accuracy of every classifier on every embedding (mean ± std over folds).
-
-    One panel per mark; within each classifier, one dot per embedding (fixed order
-    and colour, marker shape as a second cue).
-    """
-    marks = marks or list(dict.fromkeys(per_fold["mark"]))
-    models = models or [m for m in CLASSIFIER_LABELS if m in set(per_fold["model"])]
-    stats = (per_fold.groupby(["mark", "embedding", "model"])["balanced_accuracy"]
-             .agg(["mean", "std"]))
-    lo = (stats["mean"] - stats["std"]).min()
-    offsets = np.linspace(-0.27, 0.27, len(emb_keys))
-
-    fig, axes = plt.subplots(1, len(marks), figsize=(0.6 * len(models) * len(marks) + 1.2, 2.3),
-                             sharey=True)
-    axes = np.atleast_1d(axes)
-    for ax, mark in zip(axes, marks):
-        for off, emb in zip(offsets, emb_keys):
-            means, stds = [], []
-            for model in models:
-                m, s = stats.loc[(mark, emb, model)] if (mark, emb, model) in stats.index else (np.nan, np.nan)
-                means.append(m)
-                stds.append(s)
-            ax.errorbar(np.arange(len(models)) + off, means, yerr=stds, fmt=EMBEDDING_MARKERS.get(emb, "o"),
-                        color=EMBEDDING_COLORS.get(emb), ms=4, mec="white", mew=0.5,
-                        elinewidth=0.9, capsize=0, label=_label(emb))
-        ax.set_xticks(np.arange(len(models)), [CLASSIFIER_SHORT[m] for m in models])
-        ax.grid(axis="x", visible=False)
-        ax.set_title(mark)
-        ax.set_xlabel("Classifier")
-        ax.set_ylim(np.floor(lo * 20) / 20, 1.0)
-    axes[0].set_ylabel("Balanced accuracy (5-fold nested CV)")
-    axes[-1].legend(loc="lower left", bbox_to_anchor=(1.0, 0.0), labelcolor=INK_2)
-    fig.tight_layout()
-    return fig
-
-
-# ===== UMAP =====
-def _umap_axes(ax):
-    """Boxed UMAP panel without ticks (UMAP coordinates have no unit)."""
-    ax.set_xticks([])
-    ax.set_yticks([])
-    ax.grid(False)
-    for side in ("left", "bottom", "top", "right"):
-        ax.spines[side].set_visible(True)
-        ax.spines[side].set_color(AXIS)
-
-
-def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, seed=SEED):
-    """UMAP of every embedding (columns) for every mark (rows), coloured by color_key.
-
-    With label_groups=True each group is also named at its median position, so
-    identity does not rely on colour alone (18 types exceed any safe palette).
-    """
-    from clustering import compute_umap
-
-    marks = list(adatas)
-    groups = sorted(set().union(*[set(a.obs[color_key].astype(str)) for a in adatas.values()]))
-    cmap = plt.get_cmap("tab20")
-    colors = {g: cmap(i % 20) for i, g in enumerate(groups)}
-
-    fig, axes = plt.subplots(len(marks), len(emb_keys),
-                             figsize=(1.75 * len(emb_keys), 1.75 * len(marks)), squeeze=False)
-    for r, mark in enumerate(marks):
-        adata = adatas[mark]
-        labels = adata.obs[color_key].astype(str).to_numpy()
-        for c, emb in enumerate(emb_keys):
-            ax = axes[r, c]
-            xy = compute_umap(adata, rep=emb, seed=seed)
-            ax.scatter(xy[:, 0], xy[:, 1], s=0.8, c=[colors[g] for g in labels],
-                       linewidths=0, rasterized=True)
-            if label_groups:
-                for g in np.unique(labels):
-                    mx, my = np.median(xy[labels == g], axis=0)
-                    ax.text(mx, my, g, fontsize=4.5, ha="center", va="center", color=INK,
-                            bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.7))
-            _umap_axes(ax)
-            if r == 0:
-                ax.set_title(_label(emb))
-            if r == len(marks) - 1:
-                ax.set_xlabel("UMAP 1")
-            if c == 0:
-                ax.set_ylabel(f"$\\bf{{{mark}}}$\nUMAP 2")
-    handles = [plt.Line2D([], [], ls="", marker="o", ms=4, color=colors[g], label=g) for g in groups]
-    fig.tight_layout()
-    # legend below the panels, so that the figure keeps the page width
-    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0),
-               ncol=min(len(groups), 9),
-               title="Annotated cell type" if color_key == LABEL_KEY else color_key.capitalize(), labelcolor=INK_2, fontsize=6,
-               title_fontsize=6, handletextpad=0.2, columnspacing=1.0)
     return fig
 
 
