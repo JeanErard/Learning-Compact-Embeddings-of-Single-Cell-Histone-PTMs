@@ -401,6 +401,98 @@ def plot_summary_table(summary, separator_before=None, note=None):
 
     return fig
 
+# ===== Classification =====
+def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
+    """Balanced accuracy of every classifier on every embedding (mean ± std over folds).
+
+    One panel per mark; within each classifier, one dot per embedding (fixed order
+    and colour, marker shape as a second cue).
+    """
+    marks = marks or list(dict.fromkeys(per_fold["mark"]))
+    models = models or [m for m in CLASSIFIER_LABELS if m in set(per_fold["model"])]
+    stats = (per_fold.groupby(["mark", "embedding", "model"])["balanced_accuracy"]
+             .agg(["mean", "std"]))
+    lo = (stats["mean"] - stats["std"]).min()
+    offsets = np.linspace(-0.27, 0.27, len(emb_keys))
+
+    fig, axes = plt.subplots(1, len(marks), figsize=(0.6 * len(models) * len(marks) + 1.2, 2.3),
+                             sharey=True)
+    axes = np.atleast_1d(axes)
+    for ax, mark in zip(axes, marks):
+        for off, emb in zip(offsets, emb_keys):
+            means, stds = [], []
+            for model in models:
+                m, s = stats.loc[(mark, emb, model)] if (mark, emb, model) in stats.index else (np.nan, np.nan)
+                means.append(m)
+                stds.append(s)
+            ax.errorbar(np.arange(len(models)) + off, means, yerr=stds, fmt=EMBEDDING_MARKERS.get(emb, "o"),
+                        color=EMBEDDING_COLORS.get(emb), ms=4, mec="white", mew=0.5,
+                        elinewidth=0.9, capsize=0, label=_label(emb))
+        ax.set_xticks(np.arange(len(models)), [CLASSIFIER_SHORT[m] for m in models])
+        ax.grid(axis="x", visible=False)
+        ax.set_title(mark)
+
+        ax.set_ylim(np.floor(lo * 20) / 20, 1.0)
+    axes[0].set_ylabel("Balanced accuracy (5-fold nested CV)")
+    axes[-1].legend(loc="lower left", bbox_to_anchor=(1.0, 0.0), labelcolor=INK_2)
+    fig.tight_layout()
+    return fig
+
+#=======UMAP=======
+
+def _umap_axes(ax):
+    """Boxed UMAP panel without ticks (UMAP coordinates have no unit)."""
+    ax.set_xticks([])
+    ax.set_yticks([])
+    ax.grid(False)
+    for side in ("left", "bottom", "top", "right"):
+        ax.spines[side].set_visible(True)
+        ax.spines[side].set_color(AXIS)
+
+def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, seed=SEED):
+    """UMAP of every embedding (columns) for every mark (rows), coloured by color_key.
+
+    With label_groups=True each group is also named at its median position, so
+    identity does not rely on colour alone (18 types exceed any safe palette).
+    """
+    from clustering import compute_umap
+
+    marks = list(adatas)
+    groups = sorted(set().union(*[set(a.obs[color_key].astype(str)) for a in adatas.values()]))
+    cmap = plt.get_cmap("tab20")
+    colors = {g: cmap(i % 20) for i, g in enumerate(groups)}
+
+    fig, axes = plt.subplots(len(marks), len(emb_keys),
+                             figsize=(1.75 * len(emb_keys), 1.75 * len(marks)), squeeze=False)
+    for r, mark in enumerate(marks):
+        adata = adatas[mark]
+        labels = adata.obs[color_key].astype(str).to_numpy()
+        for c, emb in enumerate(emb_keys):
+            ax = axes[r, c]
+            xy = compute_umap(adata, rep=emb, seed=seed)
+            ax.scatter(xy[:, 0], xy[:, 1], s=0.8, c=[colors[g] for g in labels],
+                       linewidths=0, rasterized=True)
+            if label_groups:
+                for g in np.unique(labels):
+                    mx, my = np.median(xy[labels == g], axis=0)
+                    ax.text(mx, my, g, fontsize=4.5, ha="center", va="center", color=INK,
+                            bbox=dict(boxstyle="round,pad=0.1", fc="white", ec="none", alpha=0.7))
+            _umap_axes(ax)
+            if r == 0:
+                ax.set_title(_label(emb))
+
+
+            if c == 0:
+                ax.set_ylabel(mark, color=INK, fontsize=8)
+    handles = [plt.Line2D([], [], ls="", marker="o", ms=4, color=colors[g], label=g) for g in groups]
+    fig.tight_layout()
+    # legend below the panels, so that the figure keeps the page width
+    fig.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, 0.0),
+               ncol=min(len(groups), 9), title=color_key, labelcolor=INK_2, fontsize=6,
+
+               title_fontsize=6, handletextpad=0.2, columnspacing=1.0)
+    return fig
+
 
 def plot_umap_types_and_clusters(adata, emb_key, cluster_key, label_key=LABEL_KEY, seed=SEED,
                                  title=None):
@@ -441,40 +533,281 @@ def plot_umap_types_and_clusters(adata, emb_key, cluster_key, label_key=LABEL_KE
     return fig
 
 
-# ===== Embedding dimension =====
-SWEEP_METRICS = {"macro_f1": "Macro F1 (logreg)", "balanced_accuracy": "Balanced accuracy (logreg)",
-                 "ARI_leiden": "ARI (Leiden)", "NMI_leiden": "NMI (Leiden)", "ASW": "ASW (cell types)",
-                 "cLISI": "cLISI (lower is better)"}
 
 
-def plot_dimension_sweep(sweep, metrics=("macro_f1", "ARI_leiden"), marks=None, chosen=None):
-    """Scores of an embedding vs its number of dimensions (dimension_sweep.dimension_sweep).
+def supervised_table(per_fold, emb_keys, marks=None):
+    """Mean balanced accuracy over the outer CV folds."""
 
-    One panel per metric, one line per mark (marks: subset to draw, default all);
-    classification scores show the mean and std over the outer folds. `chosen`
-    (optional) marks a size with a dotted line.
-    """
-    marks = marks or list(dict.fromkeys(sweep["mark"]))
-    width = 3.5 if len(metrics) <= 2 else 7.2
-    fig, axes = plt.subplots(1, len(metrics), figsize=(width, 1.6 if len(metrics) <= 2 else 1.45))
-    for ax, metric in zip(np.atleast_1d(axes), metrics):
-        for mark, color in zip(marks, CATEGORICAL):
-            s = sweep[sweep["mark"] == mark].sort_values("n_dims")
-            std = s[metric + "_std"] if metric + "_std" in s else None
-            ax.errorbar(s["n_dims"], s[metric], yerr=std, marker="o", ms=3, color=color,
-                        elinewidth=0.8, capsize=0, label=mark)
-        if chosen:
-            ax.axvline(chosen, color=AXIS, ls=":", lw=1)
-        ax.set_xscale("log")
-        # every size is a marker; only well-spaced sizes are labelled (log axis)
-        labelled = (2, 5, 10, 20, 30, 49) if len(metrics) <= 2 else (2, 5, 10, 20, 49)
-        ticks = [t for t in sorted(sweep["n_dims"].unique()) if t in labelled]
-        ax.set_xticks(ticks, [str(t) for t in ticks])
-        ax.minorticks_off()
-        ax.set_xlabel(f"{_label(sweep['embedding'].iloc[0])} dimensions")
-        ax.set_ylabel(SWEEP_METRICS.get(metric, metric))
-    np.atleast_1d(axes)[0].legend(labelcolor=INK_2, loc="lower right")
+    marks = marks or ["H3K27ac", "H3K27me3"]
+    models = ["logreg", "knn", "svm", "mlp", "rf"]
+
+    # Mean balanced accuracy over the outer folds
+    table = per_fold.pivot_table(
+        index="embedding",
+        columns=["mark", "model"],
+        values="balanced_accuracy",
+        aggfunc="mean"
+    )
+
+    # Keep the desired order of embeddings and classifiers
+    columns = pd.MultiIndex.from_product(
+        [marks, models],
+        names=["mark", "model"]
+    )
+
+    table = table.reindex(
+        index=emb_keys,
+        columns=columns
+    )
+
+        # Rename the embeddings (rows)
+    table = table.rename(index=EMBEDDING_LABELS)
+
+    # Rename the classifiers (columns)
+    table = table.rename(columns=CLASSIFIER_SHORT, level="model")
+    table.index.name = "Embedding"
+
+    return table
+
+def plot_supervised_table(table):
+    """Render the supervised evaluation table as a PNG figure."""
+
+    n_rows, n_cols = table.shape
+
+    fig, ax = plt.subplots(
+        figsize=(7.2, 2.2)
+    )
+
+    ax.axis("off")
+
+    # Prepare the values displayed in the table
+    cell_text = [
+        [embedding] + [f"{v:.3f}" for v in row]
+        for embedding, row in table.iterrows()
+    ]
+
+    # Classifier names
+    col_labels = ["Embedding"] + [
+        model for mark, model in table.columns
+    ]
+
+    first_col_width = 0.23
+    score_col_width = (1 - first_col_width) / n_cols
+
+    tbl = ax.table(
+        cellText=cell_text,
+        colLabels=col_labels,
+        cellLoc="center",
+        colWidths=[first_col_width]
+                  + [score_col_width] * n_cols,
+        bbox=[0, 0, 1, 0.85]
+    )
+
+    tbl.auto_set_font_size(False)
+    tbl.set_fontsize(7)
+
+    # Remove borders and align embedding names
+    for (r, c), cell in tbl.get_celld().items():
+
+        cell.set_edgecolor(INK)
+        cell.set_linewidth(0.5)
+        cell.set_facecolor("white")
+        cell.visible_edges = ""
+
+        if c == 0:
+            cell.set_text_props(ha="left")
+
+        # Horizontal line below classifier names
+        if r == 0:
+            cell.visible_edges = "B"
+
+        # Horizontal line at the bottom
+        if r == n_rows:
+            cell.visible_edges = "B"
+
+        # Separate full embeddings from truncated embeddings
+        if r == 5:
+            cell.visible_edges = "T"
+
+    # Add the histone mark headers
+    marks = table.columns.get_level_values(0).unique()
+
+    for mark in marks:
+
+        indices = np.where(
+            table.columns.get_level_values(0) == mark
+        )[0]
+
+        x_start = first_col_width + indices[0] * score_col_width
+        x_end = first_col_width + (indices[-1] + 1) * score_col_width
+
+        ax.text(
+            (x_start + x_end) / 2,
+            0.92,
+            mark,
+            ha="center",
+            va="center",
+            fontsize=8,
+            transform=ax.transAxes
+        )
+
+        ax.plot(
+            [x_start + 0.005, x_end - 0.005],
+            [0.85, 0.85],
+            color=INK,
+            lw=0.5,
+            transform=ax.transAxes
+        )
+
+    # Top horizontal line
+    ax.plot(
+        [0, 1], [0.98, 0.98],
+        color=INK,
+        lw=0.8,
+        transform=ax.transAxes
+    )
+
+        # Highlight the best classifier for each embedding and histone mark
+    for r, (_, row) in enumerate(table.iterrows(), start=1):
+
+        for mark in marks:
+
+            # Find the columns corresponding to the histone mark
+            indices = np.where(
+                table.columns.get_level_values(0) == mark
+            )[0]
+
+            # Find the best balanced accuracy for this mark
+            best_score = row.iloc[indices].max()
+
+            # Highlight the best classifier(s) in bold
+            for c in indices:
+                if row.iloc[c] == best_score:
+                    tbl[(r, c + 1)].get_text().set_weight("bold")
+                    
     fig.tight_layout()
+
+    return fig
+
+# ===== Embedding dimension =====
+
+SWEEP_METRICS = {
+    "balanced_accuracy": "Bal. accuracy (logreg)",
+    "macro_f1": "Macro F1 (logreg)",
+    "ARI_leiden": "ARI (Leiden)",
+    "NMI_leiden": "NMI (Leiden)",
+    "ASW": "ASW (cell types)",
+    "cLISI": "cLISI (lower is better)"
+}
+
+
+def plot_dimension_sweep(
+    sweep,
+    metrics=(
+        "balanced_accuracy",
+        "macro_f1",
+        "ARI_leiden",
+        "NMI_leiden",
+        "ASW",
+        "cLISI"
+    ),
+    marks=None,
+    chosen=None
+):
+    """Plot evaluation metrics vs embedding dimensions."""
+
+    marks = marks or list(
+        dict.fromkeys(sweep["mark"])
+    )
+
+    fig, axes = plt.subplots(
+        1,
+        len(metrics),
+        figsize=(2.0 * len(metrics), 2.2)
+    )
+
+    axes = np.atleast_1d(axes)
+
+    # Keep the same color for each histone mark
+    mark_colors = {
+        "H3K27ac": CATEGORICAL[0],
+        "H3K27me3": CATEGORICAL[1]
+    }
+
+    for ax, metric in zip(axes, metrics):
+
+        for mark in marks:
+
+            s = sweep[
+                sweep["mark"] == mark
+            ].sort_values("n_dims")
+
+            # Standard deviation for supervised metrics
+            std = (
+                s[metric + "_std"]
+                if metric + "_std" in s.columns
+                else None
+            )
+
+            ax.errorbar(
+                s["n_dims"],
+                s[metric],
+                yerr=std,
+                marker="o",
+                ms=3,
+                color=mark_colors[mark],
+                elinewidth=0.8,
+                capsize=0,
+                label=mark
+            )
+
+        # Vertical line at the selected latent dimension
+        if chosen is not None:
+            ax.axvline(
+                chosen,
+                color=AXIS,
+                ls=":",
+                lw=1
+            )
+
+        # Logarithmic dimension axis
+        ax.set_xscale("log")
+
+        labelled = (2, 5, 10, 20, 49)
+
+        ticks = [
+            t for t in sorted(sweep["n_dims"].unique())
+            if t in labelled
+        ]
+
+        ax.set_xticks(
+            ticks,
+            [str(t) for t in ticks]
+        )
+
+        ax.minorticks_off()
+
+        ax.set_xlabel(
+            f"{_label(sweep['embedding'].iloc[0])} dimensions"
+        )
+
+        ax.set_ylabel(
+            SWEEP_METRICS.get(metric, metric)
+        )
+
+    # Common legend for all six panels
+    handles, labels = axes[0].get_legend_handles_labels()
+
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        ncol=len(marks),
+        frameon=False
+    )
+
+    fig.tight_layout(rect=[0, 0, 1, 0.87])
+
     return fig
 
 
