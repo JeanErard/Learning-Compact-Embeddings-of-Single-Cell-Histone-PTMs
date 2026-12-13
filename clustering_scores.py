@@ -48,19 +48,19 @@ def type_separation_scores(adata, emb_key, label_key=LABEL_KEY, perplexity=30):
     
     Parameters
     ----------
-    anndata : AnnData
+    adata : AnnData
         The AnnData object containing the embedding for which to compute ASW and cLISI.
     emb_key : string
-        The key of the embedding in andata.obsm to use for computing the scores.
+        The key of the embedding in adata.obsm to use for computing the scores.
     label_key : string, optional
-        The key in anndata.obs containing the annotated labels. Default is LABEL_KEY.
+        The key in adata.obs containing the annotated labels. Default is LABEL_KEY.
     perplexity : int, optional
         The perplexity parameter for computing LISI. Default is 30.
             
     Returns
     -------
     dict. 
-        A dictionary containing the ASW and cLISI scores (including nomalized version of cLISI).
+        A dictionary containing the ASW and cLISI scores (including the normalized version of cLISI).
     """
     X = np.asarray(adata.obsm[emb_key], dtype=np.float64)
     labels = adata.obs[label_key].astype(str).to_numpy()
@@ -89,12 +89,12 @@ def cluster_agreement_scores(adata, emb_key, label_key=LABEL_KEY, n_neighbors=15
 
     Parameters
     ----------
-    anndata : AnnData
+    adata : AnnData
         The AnnData object containing the embedding for which to compute NMI and ARI.
     emb_key : string
-        The key of the embedding in andata.obsm to use for computing the scores.
+        The key of the embedding in adata.obsm to use for computing the scores.
     label_key : string, optional
-        The key in anndata.obs containing the annotated labels. Default is LABEL_KEY.
+        The key in adata.obs containing the annotated labels. Default is LABEL_KEY.
     n_neighbors : int, optional
         The number of neighbors to use for constructing the kNN graph (for Leiden clustering). Default is 15.
     seed : int, optional
@@ -139,9 +139,9 @@ def score_embeddings(adatas, emb_keys, label_key=LABEL_KEY, seed=SEED, out_csv=C
     adatas : dict of AnnData
         A dictionary with histone marks as keys and AnnData objects containing embeddings and clustering results as values.
     emb_keys : list of string
-        The keys of the embeddings in andata.obsm to use for computing the clustering scores.
+        The keys of the embeddings in adata.obsm to use for computing the clustering scores.
     label_key : string, optional
-        The key in anndata.obs containing the annotated labels. Default is LABEL_KEY.
+        The key in adata.obs containing the annotated labels. Default is LABEL_KEY.
     seed : int, optional
         Random seed for reproducibility. Default is SEED.
     out_csv : Path, optional
@@ -216,7 +216,7 @@ def preprocessing_grid(raw_adatas, bin_factors, min_cells_list, n_dims_list,
     n_dims_list : list of int
         List of number of dimensions to test for LSI embeddings.
     label_key : string, optional
-        The key in anndata.obs containing the annotated labels. Default is LABEL_KEY.
+        The key in adata.obs containing the annotated labels. Default is LABEL_KEY.
     seed : int, optional
         Random seed for reproducibility. Default is SEED.
     out_csv : Path, optional
@@ -229,7 +229,7 @@ def preprocessing_grid(raw_adatas, bin_factors, min_cells_list, n_dims_list,
     -------
     Dataframe
         A pandas DataFrame containing the scores (ASW of LSI, NMI and ARI of Leiden) for each mark, 
-        with preprocessing informations (bin factor, min cells, number of bins, number of dimensions, etc.).
+        with preprocessing information (bin factor, min cells, number of bins, number of dimensions, etc.).
     """
     n_max = max(n_dims_list)
     rows = []
@@ -244,7 +244,7 @@ def preprocessing_grid(raw_adatas, bin_factors, min_cells_list, n_dims_list,
                 # Compute LSI once with n_max + 1 components (the depth component is removed)
                 LSI(data, n_components=n_max + 1, keep_tfidf=False)
                 lsi = data.obsm["X_lsi"]
-                # Continously decrease the number of dimensions to test each n in n_dims_list
+                # Score the first n dimensions, for each n in n_dims_list
                 for n in n_dims_list:
                     data.obsm["X_grid"] = lsi[:, :n]
                     row = {"mark": mark, "bin_factor": bin_factor, "bin_size_kb": 0.5 * bin_factor,

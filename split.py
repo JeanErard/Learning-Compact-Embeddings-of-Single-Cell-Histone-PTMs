@@ -11,12 +11,12 @@ def add_folds(adata, n_splits=N_FOLDS, label_key=LABEL_KEY, random_state=SEED):
 
     Folds only depend on the labels, so they are identical for every embedding
     and every classifier: all methods are tested on exactly the same cells.
-    If label_key is "cell_type_grouped" and does not exist yet, classes are
-    grouped automatically (see labels.py).
+    If label_key is LABEL_KEY (the grouped classes) and does not exist yet,
+    classes are grouped automatically (see labels.py).
     """
     if label_key not in adata.obs:
-        if label_key == "cell_type_grouped":
-            group_cell_types(adata, verbose=False)
+        if label_key == LABEL_KEY:
+            group_cell_types(adata, new_key=label_key, verbose=False)
         else:
             raise KeyError(f"'{label_key}' not found in adata.obs")
 

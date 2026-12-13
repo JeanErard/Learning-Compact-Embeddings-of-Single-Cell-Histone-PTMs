@@ -64,12 +64,12 @@ def add_lsi(adatas, n_components=N_LSI):
             
     Returns
     -------
-    None. LSI embeddings are stored in obsm["X_lsi"] of each AnnData object (TF-IDF in layers["tfidf"]).
+    dict of AnnData
+        The same AnnData objects, with the LSI embedding in obsm["X_lsi"] (TF-IDF in layers["tfidf"]).
     """
-    
     for adata in adatas.values():
         LSI(adata, n_components=n_components)
-    #return adatas
+    return adatas
 
 
 def add_spectral(adatas, n_components=N_SPECTRAL, random_state=SEED):
@@ -88,16 +88,17 @@ def add_spectral(adatas, n_components=N_SPECTRAL, random_state=SEED):
                 
     Returns
     -------
-    None. Spectral embeddings are stored in obsm["X_spectral"] of each AnnData object (eigenvalues in uns["spectral_eigenvalue"]).
+    dict of AnnData
+        The same AnnData objects, with the spectral embedding in obsm["X_spectral"] (eigenvalues in uns["spectral_eigenvalue"]).
     """
     for adata in adatas.values():
-        #avoid converting X to float64 inplace
+        # avoid converting X to float64 inplace
         tmp = adata.copy()
         spectral_embedding(tmp, n_components=n_components,
                            random_state=random_state, verbose=False)
         adata.obsm["X_spectral"] = tmp.obsm["X_spectral"]
         adata.uns["spectral_eigenvalue"] = tmp.uns["spectral_eigenvalue"]
-    #return adatas
+    return adatas
 
 
 def add_vi(adatas, model_names=None, n_latent=N_LATENT, batch_key=None,
@@ -184,7 +185,8 @@ def build_embeddings(raw_adatas=None, spectral=True, vi=True, truncated=True,
     Parameters
     ----------
     raw_adatas : dict of AnnData, optional
-        A dictionary with histone marks as keys and preprocessed AnnData objects as values. If not provided, the data will be loaded using loading.load_data().
+        A dictionary with histone marks as keys and raw AnnData objects (500 bp bins, as returned by loading.load_data()) as values;
+        they are preprocessed here. If not provided, the data will be loaded using loading.load_data().
     spectral : bool, optional
         If True, computes the spectral embedding. Default is True.
     vi : bool, optional
@@ -192,8 +194,8 @@ def build_embeddings(raw_adatas=None, spectral=True, vi=True, truncated=True,
     truncated : bool, optional
         If True, computes truncated embeddings for LSI and spectral embeddings. Default is True.
     retrain : bool, optional
-          If True, retrains the VAE models (PEAKVI and POISSONVI). Default is False.              
-        
+        If True, retrains the VAE models (PEAKVI and POISSONVI). Default is False.
+
     Returns
     -------
     dict of AnnData

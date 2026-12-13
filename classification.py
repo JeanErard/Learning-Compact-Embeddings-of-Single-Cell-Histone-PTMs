@@ -7,9 +7,13 @@ never influences the hyperparameters. Score: balanced accuracy (mean recall
 over classes), because the classes are very unbalanced (40 to ~900 cells).
 
 Results are cached in CSV files (results/), so that rerunning the notebook
-only computes the missing (mark, embedding, classifier) combinations. Delete
-the files (or use overwrite=True) after changing the data or the settings.
+only computes the missing (mark, embedding, classifier) combinations. A
+fingerprint of every embedding is stored next to the cache: if an embedding
+changes (retrained VAE, other preprocessing), the cached results no longer
+apply and evaluate_embeddings stops with an error. Delete the files (or use
+overwrite=True) after changing the data or the settings.
 """
+import json
 import time
 
 import numpy as np
@@ -29,6 +33,7 @@ from config import LABEL_KEY, N_INNER_FOLDS, RESULTS_DIR, SEED
 PER_FOLD_CSV = RESULTS_DIR / "classification_per_fold.csv"
 PREDICTIONS_CSV = RESULTS_DIR / "classification_predictions.csv"
 CACHE_KEYS = ["mark", "embedding", "model"]
+FINGERPRINT_ROWS = 8   # cells whose coordinates identify an embedding (see _fingerprint)
 
 
 # ===== Classifier catalogue =====
@@ -122,7 +127,7 @@ def tune_model(name, X_train, y_train, inner_splits=N_INNER_FOLDS, random_state=
     Parameters
     ----------
     name : string
-        The name of the classifier to tune. Must be one ot the keys in get_models(), else a KeyError is raised.
+        The name of the classifier to tune. Must be one of the keys in get_models(), else a KeyError is raised.
     X_train : array-like
         The training data (features).
     y_train : array-like
@@ -160,7 +165,7 @@ def evaluate_model(adata, model_name, emb_key="X_lsi", label_key=LABEL_KEY, verb
     adata : AnnData
         The AnnData object containing the embedding (in adata.obsm) and the labels (in adata.obs) for classification.
     model_name : string
-        The name of the classifier to evaluate. Must be one ot the keys in get_models(), else a KeyError is raised.
+        The name of the classifier to evaluate. Must be one of the keys in get_models(), else a KeyError is raised.
     emb_key : string, optional
         The key of adata.obsm for the embedding to evaluate. Default is 'X_lsi'.
     label_key : string, optional
@@ -243,6 +248,37 @@ def _append(df, path):
     df.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
+def _fingerprint(X, n_rows=FINGERPRINT_ROWS):
+    """Identify an embedding by its shape, its scale and the coordinates of a few fixed cells.
+
+    Parameters
+    ----------
+    X : array-like
+        The embedding (cells x dimensions).
+    n_rows : int, optional
+        Number of cells (evenly spaced rows) whose coordinates are stored. Default is FINGERPRINT_ROWS.
+
+    Returns
+    -------
+    dict
+        {"shape": [n_cells, n_dims], "scale": standard deviation of X, "rows": coordinates of the n_rows cells}.
+    """
+    X = np.asarray(X, dtype=np.float64)
+    rows = np.linspace(0, len(X) - 1, n_rows).astype(int)
+    return {"shape": list(X.shape), "scale": float(X.std()), "rows": X[rows].round(8).tolist()}
+
+
+def _same_embedding(old, new, tol=1e-3):
+    """True if two fingerprints describe the same embedding, up to `tol` times its scale.
+
+    The tolerance absorbs floating-point differences (CPU vs GPU, library versions)
+    but not a retrained model or another preprocessing.
+    """
+    if old["shape"] != new["shape"]:
+        return False
+    return bool(np.allclose(old["rows"], new["rows"], rtol=0, atol=tol * max(old["scale"], 1e-12)))
+
+
 def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
                         per_fold_csv=PER_FOLD_CSV, predictions_csv=PREDICTIONS_CSV,
                         overwrite=False, verbose=True):
@@ -252,7 +288,7 @@ def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
     Parameters 
     ----------
     adatas : dict of AnnData
-        A dictionary with histone marks as keys and AnnDat objects as values, each containing the embeddings in adata.obsm and the folds in adata.obs["fold"]
+        A dictionary with histone marks as keys and AnnData objects as values, each containing the embeddings in adata.obsm and the folds in adata.obs["fold"]
     emb_keys : list of strings
         The keys of adata.obsm for the embeddings to evaluate.
     model_names : list of strings, optional
@@ -264,7 +300,7 @@ def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
     predictions_csv : Path, optional
         The path to the CSV file to store the out-of-fold predictions. Default is PREDICTIONS_CSV.
     overwrite : bool, optional
-        If True, the CSV files (per_fold_csv and predictions_csv) are overwritten. If False, only missing combinations are computed and appended to the CSV. Default is False
+        If True, the CSV files (per_fold_csv, predictions_csv) and the fingerprints of the embeddings are overwritten. If False, only missing combinations are computed and appended to the CSV. Default is False
     verbose : bool, optional
         If True, prints the per-fold balanced accuracy mean and standard deviation (+ time to evaluate). Default is True.
 
@@ -274,14 +310,33 @@ def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
         The per-fold scores of the requested combinations (mark, embedding, and model).
     """
     model_names = model_names or CLASSIFIER_NAMES
+    fingerprint_json = per_fold_csv.with_name(per_fold_csv.stem + "_fingerprints.json")
     if overwrite:
-        for path in (per_fold_csv, predictions_csv):
+        for path in (per_fold_csv, predictions_csv, fingerprint_json):
             path.unlink(missing_ok=True)
     cache = _read_cache(per_fold_csv)
     done = set() if cache is None else set(map(tuple, cache[CACHE_KEYS].to_numpy()))
+    fingerprints = json.loads(fingerprint_json.read_text()) if fingerprint_json.exists() else {}
 
     for mark, adata in adatas.items():
         for emb_key in emb_keys:
+            # The cache is only valid for the embedding it was computed on
+            fp_key = f"{mark}|{emb_key}"
+            fingerprint = _fingerprint(adata.obsm[emb_key])
+            cached = any((mark, emb_key, name) in done for name in model_names)
+            if cached and fp_key in fingerprints and not _same_embedding(fingerprints[fp_key], fingerprint):
+                raise ValueError(
+                    f"[{mark} | {emb_key}] the embedding differs from the one whose results are cached in "
+                    f"{per_fold_csv.name} (retrained VAE or other preprocessing?). Restore the original "
+                    "embedding (python download_models.py for the VAEs), or recompute with overwrite=True.")
+            if cached and fp_key not in fingerprints and verbose:
+                print(f"[{mark} | {emb_key}] no fingerprint for the cached results: "
+                      "assuming they were computed on the current embedding")
+            if fingerprints.get(fp_key) is None or not _same_embedding(fingerprints[fp_key], fingerprint):
+                fingerprints[fp_key] = fingerprint
+                fingerprint_json.parent.mkdir(parents=True, exist_ok=True)
+                fingerprint_json.write_text(json.dumps(fingerprints))
+
             for name in model_names:
                 if (mark, emb_key, name) in done:
                     continue
@@ -293,8 +348,11 @@ def evaluate_embeddings(adatas, emb_keys, model_names=None, label_key=LABEL_KEY,
                     "cell_id": adata.obs_names, "fold": adata.obs["fold"].to_numpy(),
                     "y_true": adata.obs[label_key].astype(str).to_numpy(), "y_pred": y_pred,
                 })
-                _append(per_fold, per_fold_csv)
+                # predictions first: a combination counts as done (per_fold) only once its
+                # predictions are saved; a run interrupted in between is recomputed, and
+                # load_predictions drops the duplicated predictions
                 _append(predictions, predictions_csv)
+                _append(per_fold, per_fold_csv)
                 if verbose:
                     print(f"[{mark} | {emb_key} | {name}] balanced accuracy "
                           f"{per_fold['balanced_accuracy'].mean():.3f} "
@@ -313,12 +371,12 @@ def summarize(per_fold):
     Parameters
     ----------
     per_fold : DataFrame
-        The DataFrame of the per-fold scores for the different combinaison (mark, embedding, model).
+        The DataFrame of the per-fold scores for the different combinations (mark, embedding, model).
         
     Returns
     -------
     DataFrame
-        A DataFrame containing the balanced accuracy mean and standard deviation pre combination (mark, embedding, model).
+        A DataFrame containing the mean and standard deviation of the balanced accuracy and macro-F1 per combination (mark, embedding, model).
     """
     return (per_fold.groupby(CACHE_KEYS, sort=False)[["balanced_accuracy", "macro_f1"]]
             .agg(["mean", "std"]))
@@ -336,9 +394,11 @@ def load_predictions(predictions_csv=PREDICTIONS_CSV):
     Returns
     -------
     DataFrame
-        A DataFrame of the read out-of-fold predictions.
+        A DataFrame of the read out-of-fold predictions (if a combination was saved twice, by an
+        interrupted then resumed run, only its last predictions are kept).
     """
-    return pd.read_csv(predictions_csv)
+    predictions = pd.read_csv(predictions_csv)
+    return predictions.drop_duplicates(CACHE_KEYS + ["cell_id"], keep="last").reset_index(drop=True)
 
 
 def top_confusions(predictions, mark, embedding, model, n=5):
@@ -350,14 +410,14 @@ def top_confusions(predictions, mark, embedding, model, n=5):
     Parameters
     ----------
     predictions : DataFrame
-        The Dataframe containing the true label and the prediction label per combination (mark, embedding, model).
+        The DataFrame containing the true label and the prediction label per combination (mark, embedding, model).
     mark : string
         The name of the histone mark of interest ('H3K27ac' or 'H3K27me3').
     embedding : string
         The name of the embedding of interest (e.g. 'X_lsi').
     model : string
         The name of the classifier of interest (e.g. 'logreg')
-    n = int, optional
+    n : int, optional
         The number of most frequent errors. Default is 5.
         
     Returns

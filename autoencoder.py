@@ -129,8 +129,8 @@ def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
     ----------
     adata : AnnData
         The AnnData object containing the count matrix to train the model on.
-    model_name : list of string
-        The name of the model to train : "peakvi" or "poissonvi" (see VI_MODELS)
+    model_name : str
+        The name of the model to train: "peakvi" or "poissonvi" (see VI_MODELS).
     n_latent : int, optional
         The dimension of the latent space (embedding). Default is N_LATENT.
     batch_key : string, optional
@@ -139,8 +139,8 @@ def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
         Random seed for reproducibility. Default is SEED.
     emb_key : string, optional
         The key of adata.obsm for the embedding. If None, uses f"X_{model_name}". Default is None.
-    save_dir : string, optional
-        The directory where the model will be saved (in save_dir/emb_key), store only the weights of the model. If None, model not saved. Default is None.
+    save_dir : str or Path, optional
+        The directory where the model will be saved (in save_dir/emb_key), without the AnnData. If None, the model is not saved. Default is None.
     model_kwargs : dict, optional
         Additional keyword arguments to construct the model with. Default is None.
     train_kwargs : dict, optional 
@@ -186,10 +186,10 @@ def load_vi(adata, model_name, save_dir, emb_key=None):
     ----------
     adata : AnnData
         The AnnData object in which to load the embedding.
-    model_name : list of string
-        The name of the model to load : "peakvi" or "poissonvi" (see VI_MODELS).
-    save_dir : string, optional
-        The directory where the model is loaded (save_dir/emb_key).
+    model_name : str
+        The name of the model to load: "peakvi" or "poissonvi" (see VI_MODELS).
+    save_dir : str or Path
+        The directory where the model is loaded from (save_dir/emb_key).
     emb_key : string, optional
         The key of adata.obsm for the embedding. If None, uses f"X_{model_name}". Default is None.
             
@@ -218,13 +218,13 @@ def train_or_load_vi(adata, model_name, save_dir, retrain=False, **kwargs):
     Parameters
     ----------
     adata : AnnData
-        The AnnData object in which to train the model orload the embedding.
-    model_name : list of string
-        The name of the model to train or load : "peakvi" or "poissonvi" (see VI_MODELS).
-    save_dir : string, optional
-        The directory where the model is loaded or where it will be saved (save_dir/emb_key).
+        The AnnData object in which to train the model or load the embedding.
+    model_name : str
+        The name of the model to train or load: "peakvi" or "poissonvi" (see VI_MODELS).
+    save_dir : str or Path
+        The directory where the model is loaded from or where it will be saved (save_dir/emb_key).
     retrain : bool, optional
-        If True, the model will be retrained. If False and it exists a saved model (in save_dir/emb_key), it will be reloaded. Default is False.
+        If True, the model is retrained. If False and a saved model exists (in save_dir/emb_key), it is reloaded. Default is False.
     kwargs : dict, optional
         Additional keyword arguments to pass to train_vi (n_latent, batch_key, seed, emb_key, model_kwargs, train_kwargs).
                
@@ -235,7 +235,7 @@ def train_or_load_vi(adata, model_name, save_dir, retrain=False, **kwargs):
     """
     emb_key = kwargs.get("emb_key") or f"X_{model_name}"
     if not retrain and (Path(save_dir) / emb_key / "model.pt").exists():
-        print(f"Loading {emb_key} from {save_dir}")
+        print(f"Loading {emb_key} from {Path(save_dir).parent.name}/{Path(save_dir).name}")
         model = load_vi(adata, model_name, save_dir, emb_key=emb_key)
         n_latent = kwargs.get("n_latent", N_LATENT)
         if adata.obsm[emb_key].shape[1] != n_latent:
