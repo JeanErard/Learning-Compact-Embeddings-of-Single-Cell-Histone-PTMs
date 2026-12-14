@@ -1,27 +1,23 @@
-"""Unsupervised scores of an embedding: how well does it recover the cell types?
+"""Unsupervised scores of an embedding
 
-Two families of scores, always computed against the annotated labels
-(default: obs["cell_type_grouped"], the 18 classes also used for classification):
+Two families of scores (computed against the annotated labels, default is obs["cell_type_grouped"]) :
 
-(a) Clusters vs annotated types -- depends on the clustering algorithm
-    (cluster_agreement_scores). NMI and ARI between the annotated types and the
-    clusters of KMeans and Leiden. Both algorithms are asked for as many
-    clusters as there are types: k for KMeans, a resolution found by bisection
-    for Leiden (clustering.leiden_match_k).
+1.  Clusters vs annotated types, corresponding to cluster agreement score (cluster_agreement_scores). 
+    NMI and ARI between the annotated types and the clusters of KMeans and Leiden (both with same 
+    number of cluster as annotated cell types).
 
-(b) Separation of the annotated types in the embedding itself -- no clustering
-    (type_separation_scores).
+2. Separation of the annotated types in the embedding itself (doesn't used  labels, type_separation_scores).
     - ASW: silhouette width on the type labels (sklearn, Euclidean distance),
       in [-1, 1], higher is better.
     - cLISI: median Local Inverse Simpson Index of the type labels (harmonypy,
       perplexity 30). 1 means every neighbourhood holds a single type; lower is
       better. cLISI_norm = (n_types - cLISI) / (n_types - 1) maps it to [0, 1],
-      higher is better (scib convention). It saturates at ~1 on these data, so
-      it is kept in the CSV but not in the report table.
+      higher is better (scib convention). 
 
-ASW and LISI are deliberately NOT computed on the cluster labels: the clusters
-come from the same embedding (KMeans optimises compactness in that space), so
-such scores would measure the clustering, not the biology.
+As cLISI saturates at ~1 on these data (for all embeddings), it is kept in the CSV but not in the report table.
+
+ASW and LISI are deliberately computed on the annotated labels to measure the biological seperation of the cell types
+in the embedding. Computed on the clusters labels, this would rather measure the clustering.
 """
 import time
 
@@ -44,7 +40,7 @@ GRID_CSV = RESULTS_DIR / "preprocessing_grid.csv"
 
 def type_separation_scores(adata, emb_key, label_key=LABEL_KEY, perplexity=30):
     """
-    (b) Separation of the annotated types in obsm[emb_key]: ASW and cLISI.
+    2. Separation of the annotated types in obsm[emb_key]: ASW and cLISI.
     
     Parameters
     ----------
@@ -85,7 +81,7 @@ def type_separation_scores(adata, emb_key, label_key=LABEL_KEY, perplexity=30):
 def cluster_agreement_scores(adata, emb_key, label_key=LABEL_KEY, n_neighbors=15, seed=SEED,
                              algos=CLUSTER_ALGOS):
     """
-    (a) NMI and ARI between the annotated types and KMeans / Leiden clusters (computing first the two clustering algorithms).
+    1. NMI and ARI between the annotated types and KMeans / Leiden clusters (computing first the two clustering algorithms).
 
     Parameters
     ----------
@@ -132,7 +128,7 @@ def cluster_agreement_scores(adata, emb_key, label_key=LABEL_KEY, n_neighbors=15
 def score_embeddings(adatas, emb_keys, label_key=LABEL_KEY, seed=SEED, out_csv=CLUSTERING_CSV,
                      verbose=True):
     """
-    Scores (a) and (b) for every embedding of every mark; one row per (mark, embedding).
+    Scores 1. and 2. for every embedding of every mark; one row per (mark, embedding).
 
     Parameters
     ----------
@@ -200,7 +196,7 @@ def preprocessing_grid(raw_adatas, bin_factors, min_cells_list, n_dims_list,
     For each mark, bin factor and prevalence threshold, the LSI is computed once
     with max(n_dims_list) + 1 components (the depth component is removed); each
     size n of n_dims_list uses the first n remaining dimensions.
-    Scores: ASW (b) and Leiden NMI / ARI (a).
+    Scores: ASW 1. and Leiden NMI / ARI 2..
     Note: the grid uses the cell-type labels, so the chosen setting is slightly
     favoured on these data (the VAEs reuse the same preprocessing, so the
     comparison between methods stays fair).

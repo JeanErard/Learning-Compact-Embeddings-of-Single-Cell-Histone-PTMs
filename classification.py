@@ -1,17 +1,17 @@
 """Supervised evaluation of an embedding: nested cross-validation of 5 classifiers.
 
-Outer loop: N_FOLDS stratified folds (obs["fold"], split.add_folds), identical
-for every embedding -> unbiased test score. Inner loop: grid search on the
-training part of each outer fold only (N_INNER_FOLDS folds) -> the test fold
-never influences the hyperparameters. Score: balanced accuracy (mean recall
-over classes), because the classes are very unbalanced (40 to ~900 cells).
+Outer loop: N_FOLDS stratified folds (obs["fold"] obtained by calling split.add_folds), identical
+for every embedding, for unbiased test score. 
+Inner loop: grid search on the training part of each outer fold only (N_INNER_FOLDS folds), 
+test fold never influences the hyperparameters. 
+Score: balanced accuracy (mean recall over classes), because the classes are very unbalanced (40 to ~900 cells).
 
-Results are cached in CSV files (results/), so that rerunning the notebook
-only computes the missing (mark, embedding, classifier) combinations. A
-fingerprint of every embedding is stored next to the cache: if an embedding
-changes (retrained VAE, other preprocessing), the cached results no longer
-apply and evaluate_embeddings stops with an error. Delete the files (or use
-overwrite=True) after changing the data or the settings.
+Results are stored in CSV files (results/), so that rerunning the notebook
+only computes the missing (mark, embedding, classifier) combinations. 
+A fingerprint (shape, scale, and coordinates of the FINGERPRINT_ROWS cells) of each embedding is stored
+next to the cache, which makes it possible to detect whether an embedding has changed (retrained VAE, other preprocessing), 
+which would result in the cached results no longer being applicable and would cause the `evaluate_embeddings` 
+function to terminate with an error. Delete the files (or use overwrite=True) after changing the data or the settings.
 """
 import json
 import time
@@ -36,7 +36,8 @@ CACHE_KEYS = ["mark", "embedding", "model"]
 FINGERPRINT_ROWS = 8   # cells whose coordinates identify an embedding (see _fingerprint)
 
 
-# ===== Classifier catalogue =====
+### Classifier catalog
+
 def get_models(random_state=SEED):
     """
     Classifier catalogue: {name: (estimator, hyperparameter grid)}.
@@ -117,6 +118,7 @@ def get_models(random_state=SEED):
     }
 
 
+# List of classifier models
 CLASSIFIER_NAMES = list(get_models())
 
 
@@ -156,7 +158,8 @@ def tune_model(name, X_train, y_train, inner_splits=N_INNER_FOLDS, random_state=
     return grid_search
 
 
-# ===== Nested cross-validation =====
+### Nested cross-validation
+
 def evaluate_model(adata, model_name, emb_key="X_lsi", label_key=LABEL_KEY, verbose=True):
     """Nested CV of one classifier on one embedding.
 

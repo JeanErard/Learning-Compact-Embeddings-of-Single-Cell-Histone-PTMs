@@ -2,19 +2,14 @@
 
 Two variational autoencoders (VAEs):
 
-    "peakvi"    -> scvi.model.PEAKVI        Bernoulli likelihood on binarized counts
-    "poissonvi" -> scvi.external.POISSONVI  Poisson likelihood on fragment counts
+    - "peakvi"    -> Bernoulli likelihood on binarized counts 
+    - "poissonvi" -> Poisson likelihood on fragment counts
 
 Both models take the same raw count matrix as the LSI (same merged bins, same
-prevalence filtering, no TF-IDF) and are trained on all cells, unsupervised,
-like the LSI. scvi holds out `train_size` of the cells internally as a
-validation set, used only for early stopping on the validation ELBO; the
-weights of the best validation epoch are restored at the end of training.
-
-Typical use (see vi_embeddings.ipynb, or embeddings.add_vi for both marks):
-
-    model = train_or_load_vi(adata, "peakvi", save_dir=MODELS_DIR / "H3K27ac")
-    plot_history(model)
+prevalence filtering) and are trained on all cells (90%), unsupervised,
+like the LSI. 10% of the cells used as a validation set, used only for early 
+stopping on the validation ELBO. The weights of the best validation epoch are 
+restored at the end of training.
 """
 import tempfile
 from pathlib import Path
@@ -28,7 +23,8 @@ from scvi.train import SaveCheckpoint
 from config import N_LATENT, SEED
 
 
-# ===== Catalogue =====
+### Two models
+
 VI_MODELS = {
     "peakvi": scvi.model.PEAKVI,
     "poissonvi": scvi.external.POISSONVI,
@@ -44,7 +40,7 @@ INPUT_LAYER = {
     "poissonvi": "fragments",
 }
 
-# Default training settings (scvi defaults, written out explicitly for the report)
+# Default training settings (scvi defaults)
 TRAIN_KWARGS = dict(
     max_epochs=500,              # upper bound; H3K27ac stops after ~150 epochs
     train_size=0.9,              # 10% of the cells kept as internal validation set
@@ -56,7 +52,8 @@ TRAIN_KWARGS = dict(
 )
 
 
-# ===== Data checks =====
+### Check data
+
 def check_counts(adata, layer=None):
     """
     Print a summary of the count matrix and return it as a dict.
@@ -120,7 +117,8 @@ def add_fragment_layer(adata, layer="fragments"):
     return adata
 
 
-# ===== Training / loading =====
+### Training / loading
+
 def train_vi(adata, model_name, n_latent=N_LATENT, batch_key=None, seed=SEED,
              emb_key=None, save_dir=None, model_kwargs=None, train_kwargs=None):
     """Train one scvi model on adata and store its embedding in adata.obsm.
@@ -247,7 +245,8 @@ def train_or_load_vi(adata, model_name, save_dir, retrain=False, **kwargs):
     return train_vi(adata, model_name, save_dir=save_dir, **kwargs)
 
 
-# ===== Training curves =====
+### Training curves 
+
 def plot_history(model, title=None, ax=None):
     """
     Plot the train and validation ELBO per epoch (model.history).

@@ -1,4 +1,11 @@
-"""Unsupervised clustering of an embedding (KMeans, Leiden) and UMAP visualisation."""
+"""Unsupervised clustering of an embedding (KMeans, Leiden) and UMAP visualisation.
+
+Clustering methods are called by default based on the number of annotated cell types (LABEL_KEY) :
+    - k = size of LABEL_KEY for K-Means
+    - leiden_match_k for Leiden, which finds the appropriate resolution to ensure the same number of 
+      clusters as there are cell types in LABEL_KEY
+"""
+
 import warnings
 
 import numpy as np

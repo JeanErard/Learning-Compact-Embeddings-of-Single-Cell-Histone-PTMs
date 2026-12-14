@@ -1,7 +1,7 @@
 """Build every embedding compared in the project, on the same preprocessed data.
 
-All methods read the same matrix: raw read counts after bin merging
-(BIN_FACTOR) and prevalence filtering (MIN_CELLS), see preprocessing.py.
+All methods read the same matrix (see preprocessing.py): bin merging
+(BIN_FACTOR) and prevalence filtering (MIN_CELLS).
 They are stored side by side in each AnnData, so the evaluation only depends
 on the obsm key:
 
@@ -10,12 +10,7 @@ on the obsm key:
     obsm["X_peakvi"]       PeakVI latent mean (autoencoder.py)
     obsm["X_poissonvi"]    PoissonVI latent mean (autoencoder.py)
     obsm["X_lsi_20"], obsm["X_spectral_20"]
-                           first N_LATENT dimensions of LSI / spectral, to
-                           compare with the VAEs at equal size
-
-Typical use:
-
-    adatas = build_embeddings()          # {"H3K27ac": AnnData, "H3K27me3": AnnData}
+                           first N_LATENT dimensions of LSI / spectral (equal comparison with VAEs)
 """
 from config import (BIN_FACTOR, MIN_CELLS, MODELS_DIR, N_LATENT, N_LSI,
                     N_SPECTRAL, SEED)

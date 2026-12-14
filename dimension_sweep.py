@@ -4,9 +4,8 @@ The columns of X_lsi (and X_spectral) are sorted by decreasing singular value
 (eigenvalue), so the first k columns are the k-dimensional version of the
 embedding. For each k, the same evaluation as the main results is run:
 - classification: nested cross-validation of the logistic regression on the
-  same outer folds (obs["fold"]), balanced accuracy and macro-F1;
-- unsupervised scores: ASW and cLISI of the annotated types, NMI / ARI of the
-  KMeans and Leiden clusters (clustering_scores).
+  same outer folds (obs["fold"]), balanced accuracy and macro-F1.
+- unsupervised scores: ASW and cLISI, and NMI / ARI on KMeans and Leiden.
 At k = N_LATENT and at the full size, the numbers equal those of the main
 results (same folds, same seed).
 
@@ -27,10 +26,32 @@ SWEEP_DIMS = (2, 3, 5, 10, 15, 20, 30, 40, 49)
 
 def dimension_sweep(adatas, emb_key="X_lsi", dims=SWEEP_DIMS, model="logreg", label_key=LABEL_KEY,
                     seed=SEED, out_csv=SWEEP_CSV, verbose=True):
-    """Scores of obsm[emb_key][:, :k] for every k in dims and every mark.
+    """Scores (classification and unsupervised) of obsm[emb_key][:, :k] for every k in dims and every mark.
 
-    Returns one row per (mark, embedding, k): mean and std over the outer folds
-    of the balanced accuracy and macro-F1 of `model`, ASW, cLISI, NMI and ARI.
+    Parameters
+    ----------
+    adatas : dict of AnnData
+        A dictionary with histone marks as keys and AnnData objects as values, each containing the embeddings in adata.obsm.
+    emb_key : string, optional
+        Key of adata.obsm for the embeddings to test. Default is 'X_lsi'.
+    dims : list of int, optional
+        List of the dimension values to compare. Default is SWEEP_DIMS.
+    model : int, optional
+        Name of the classification model to evaluate the different dimensions. Default is 'logreg'.
+    label_key : string, optional
+        The key of adata.obs for the annotated labels. Default is LABEL_KEY.
+    seed : int, optional
+        Random seed for reproducibility. Default is SEED.
+    out_csv : Path, optional
+        The path to the CSV file to store the result. Default is SWEEP_CSV.
+    verbose : bool, optional
+        If True, prints the results (scores) per mark and per embedding dimensionality. Default is True.
+                
+    Returns
+    -------
+    DataFrame
+        One row per (mark, embedding, k): mean and std over the outer folds
+        of the balanced accuracy and macro-F1 of `model`, ASW, cLISI, NMI and ARI.
     """
     cache = pd.read_csv(out_csv) if out_csv is not None and out_csv.exists() else None
     done = set() if cache is None else set(zip(cache["mark"], cache["embedding"], cache["n_dims"]))

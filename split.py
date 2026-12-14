@@ -13,6 +13,22 @@ def add_folds(adata, n_splits=N_FOLDS, label_key=LABEL_KEY, random_state=SEED):
     and every classifier: all methods are tested on exactly the same cells.
     If label_key is LABEL_KEY (the grouped classes) and does not exist yet,
     classes are grouped automatically (see labels.py).
+    
+    Parameters
+    ----------
+    adata : AnnData
+        The AnnData object containing the labels (in adata.obs) used to split the data.
+    n_splits : int, optional
+        The number of stratified splits. Default is N_FOLDS.
+    label_key : int, optional
+        The key of adata.obs for the labels to make the folds. Default is LABEL_KEY.
+    random_state : int, optional
+        Random seed for reproducibility. Default is SEED.
+    
+    Returns
+    -------
+    AnnData
+        Tha AnnData object with the folds (index) stored in anndata.obs['fold'].
     """
     if label_key not in adata.obs:
         if label_key == LABEL_KEY:

@@ -46,7 +46,7 @@ def LSI(adata, n_components=N_LSI, threshold=DEPTH_CORR_THRESHOLD, keep_tfidf=Tr
     TF-IDF (muon) then truncated SVD; stores the cell embedding in obsm['X_lsi'].
     The SVD reproduces muon.atac.tl.lsi (cell embedding = left singular vectors U,
     components sorted by decreasing singular value), with two additions for
-    reproducibility: the ARPACK solver is seeded (random_state) and the sign of
+    reproducibility: seeded (random_state) and the sign of
     each component is fixed (svd_flip), so two runs give exactly the same
     embedding. Components correlated with the sequencing depth are then removed
     (remove_comp_corr_with_depth).

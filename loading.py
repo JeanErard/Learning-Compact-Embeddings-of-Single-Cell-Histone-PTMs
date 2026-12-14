@@ -11,7 +11,7 @@ from config import DATA_DIR, MARKS
 
 def load_data(root=DATA_DIR, marks=MARKS):
     """
-    Return {mark: AnnData}, one object per histone mark, and store the information in the following format :
+    Load data for each histone mark, and store the information in the following format :
     X : read counts, cells x 500 bp bins (sparse CSR)
     obs : cell metadata (metadata.csv: cell_type, sample, ...), indexed by cell_id
     var : bin coordinates (chrom, start, end)

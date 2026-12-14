@@ -14,7 +14,8 @@ from sklearn.metrics import confusion_matrix, f1_score
 
 from config import BIN_FACTOR, FIGURES_DIR, LABEL_KEY, MIN_CELLS, N_LATENT, SEED
 
-# ===== Style =====
+### Style
+
 INK = "#191919"          # primary text
 INK_2 = "#666666"        # secondary text (axis ticks, legends, notes)
 GRID = "#e7e7e7"         # gridlines
@@ -94,7 +95,8 @@ def _label(emb_key):
     return EMBEDDING_LABELS.get(emb_key, emb_key)
 
 
-# ===== Summary table =====
+### Summary table
+
 SUMMARY_METRICS = {
     "n_dims": "Dim.",
     "bal_acc_logreg": "Bal. acc.",
@@ -213,7 +215,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
     ax.set_ylim(height, 0)
     ax.axis("off")
 
-    # ===== Helper functions =====
+    ### Helper functions
 
     def text(col, y, s, **kw):
         center = col >= 1
@@ -259,7 +261,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
                 lw=0.45
             )
 
-    # ===== Headers =====
+    ### Headers
 
     rule(0.05, lw=0.9)
 
@@ -322,7 +324,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
 
     rule(3.55)
 
-    # ===== Best values per modality and metric =====
+    ### Best values per modality and metric
 
     # Dimensions are excluded from the comparison.
     # Values are rounded to match the displayed precision.
@@ -336,7 +338,7 @@ def plot_summary_table(summary, separator_before=None, note=None):
         if metric != "n_dims"
     }
 
-    # ===== Table body =====
+    ### Table body
 
     y = 4.0
 
@@ -401,7 +403,8 @@ def plot_summary_table(summary, separator_before=None, note=None):
 
     return fig
 
-# ===== Classification =====
+### Classification
+
 def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
     """Balanced accuracy of every classifier on every embedding (mean ± std over folds).
 
@@ -438,7 +441,7 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
     fig.tight_layout()
     return fig
 
-#=======UMAP=======
+### UMAP
 
 def _umap_axes(ax):
     """Boxed UMAP panel without ticks (UMAP coordinates have no unit)."""
@@ -689,7 +692,7 @@ def plot_supervised_table(table):
 
     return fig
 
-# ===== Embedding dimension =====
+### Embedding dimension
 
 SWEEP_METRICS = {
     "balanced_accuracy": "Bal. accuracy (logreg)",
@@ -811,7 +814,8 @@ def plot_dimension_sweep(
     return fig
 
 
-# ===== Error analysis =====
+### Error analysis
+
 def per_class_f1(predictions, model, emb_keys, marks=None):
     """F1 score of every class, per (mark, embedding), from out-of-fold predictions."""
     marks = marks or list(dict.fromkeys(predictions["mark"]))
@@ -911,7 +915,7 @@ def plot_confusion(predictions, mark, embedding, model, normalize=True):
     return fig
 
 
-# ===== Data and preprocessing =====
+### Data and preprocessing 
 def plot_cell_type_counts(adata, label_key=LABEL_KEY):
     """Number of cells per (grouped) cell type, largest first."""
     counts = adata.obs[label_key].astype(str).value_counts()
@@ -977,7 +981,8 @@ def plot_grid_dims(grid, metrics=("ARI_leiden", "ASW"), chosen=(BIN_FACTOR, MIN_
     return fig
 
 
-# ===== VAE training =====
+### VAE training
+
 def plot_training_curves(models):
     """Train / validation ELBO of every VAE ({(mark, model_name): model}), one panel each."""
     from autoencoder import plot_history
