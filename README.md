@@ -142,9 +142,15 @@ The classification results are cached in `results/classification_*.csv`, so
 
 ## Reproducibility
 
-- A single seed (`SEED = 0` in `config.py`) fixes the SVD, the spectral
-  eigensolver, the VAE initialisation and validation split, the folds, the
-  classifiers, KMeans, Leiden and UMAP.
-- VAEs retrained on another GPU or library version can give slightly different
-  embeddings, because GPU computations are not bit-for-bit deterministic. Use
-  the released models to reproduce the reported numbers exactly.
+- The main preprocessing parameters, embedding dimensions and cross-validation
+  settings are centralised in `config.py`, together with their justification.
+- Classifier hyperparameters are selected through nested cross-validation
+  (5 outer folds and 3 inner folds).
+- A single seed (`SEED = 0` in `config.py`) controls randomness across
+  dimensionality reduction, VAE training, data splitting, classification,
+  clustering and UMAP.
+- Software dependencies and versions are pinned in `environment.yml`.
+- VAEs retrained on different hardware or library versions may produce
+  slightly different embeddings due to non-deterministic GPU computations.
+- The released pretrained models allow the reported results to be reproduced
+  without retraining the VAEs.
