@@ -52,7 +52,14 @@ METRIC_LABELS = {"ARI_leiden": "ARI (Leiden)", "NMI_leiden": "NMI (Leiden)",
 
 
 def set_style():
-    """Matplotlib defaults shared by every figure (call once per notebook)."""
+    """
+    Set the shared Matplotlib plotting defaults.
+
+    Returns
+    -------
+    None
+        Updates matplotlib.rcParams in place.
+    """
     plt.rcParams.update({
         "figure.dpi": 150,
         "savefig.dpi": 300,
@@ -83,7 +90,23 @@ def set_style():
 
 
 def save_figure(fig, name, out_dir=None):
-    """Save fig as out_dir/name.png (default out_dir: FIGURES_DIR); return the path."""
+    """
+    Save a figure as a PNG file, creating the output directory if needed.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        Figure to save.
+    name : str
+        File name without the .png extension.
+    out_dir : pathlib.Path, optional
+        Output directory. Default is FIGURES_DIR.
+
+    Returns
+    -------
+    pathlib.Path
+        Path to the saved PNG file.
+    """
     out_dir = FIGURES_DIR if out_dir is None else out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / f"{name}.png"
@@ -92,6 +115,19 @@ def save_figure(fig, name, out_dir=None):
 
 
 def _label(emb_key):
+    """
+    Return the display name of an embedding, or its key if unknown.
+
+    Parameters
+    ----------
+    emb_key : str
+        Embedding key.
+
+    Returns
+    -------
+    str
+        Display name of the embedding.
+    """
     return EMBEDDING_LABELS.get(emb_key, emb_key)
 
 
@@ -110,11 +146,27 @@ SUMMARY_METRICS = {
 
 
 def summary_table(per_fold, clustering, emb_keys, marks=None):
-    """One row per (mark, embedding) with the key numbers of the report.
+    """
+    Summarize logistic regression scores, clustering agreement and cell-type separation
+    for each mark and embedding.
 
-    Classification: balanced accuracy and macro-F1 of logistic regression.
-    Clustering agreement: ARI and NMI for Leiden and K-means.
-    Cell-type separation: ASW of annotated cell types.
+    Parameters
+    ----------
+    per_fold : pd.DataFrame
+        Per-fold classification results with balanced_accuracy and macro_f1 columns.
+    clustering : pd.DataFrame
+        Clustering results with n_dims, ARI_leiden, NMI_leiden, ARI_kmeans, NMI_kmeans
+        and ASW columns.
+    emb_keys : list of str
+        Embedding keys in the desired order.
+    marks : list of str, optional
+        Histone marks to include. Defaults to the marks in clustering.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per available mark and embedding, including mean and standard deviation
+        of classification scores and clustering metrics.
     """
 
     marks = marks or list(dict.fromkeys(clustering["mark"]))
@@ -168,12 +220,22 @@ def summary_table(per_fold, clustering, emb_keys, marks=None):
 
 
 def plot_summary_table(summary, separator_before=None, note=None):
-    """Render summary_table() as a compact table figure (booktabs style).
+    """
+    Render the summary table with grouped metric headers and bold best scores.
 
-    One block of columns per mark, with grouped headers for
-    classification, clustering agreement and cell-type separation.
+    Parameters
+    ----------
+    summary : pd.DataFrame
+        Summary returned by summary_table.
+    separator_before : str, optional
+        Embedding key before which to draw a horizontal separator.
+    note : str, optional
+        Note displayed below the table.
 
-    Best displayed value per metric and modality is in bold.
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Summary table figure.
     """
 
     marks = list(dict.fromkeys(summary["mark"]))
@@ -218,6 +280,25 @@ def plot_summary_table(summary, separator_before=None, note=None):
     ### Helper functions
 
     def text(col, y, s, **kw):
+        """
+        Place text in a table cell.
+
+        Parameters
+        ----------
+        col : int
+            Column index.
+        y : float
+            Vertical coordinate.
+        s : str
+            Text to display.
+        **kw : dict
+            Additional keyword arguments passed to ax.text.
+
+        Returns
+        -------
+        None
+            Adds text to the enclosing axes.
+        """
         center = col >= 1
         x = x_left[col] + (widths[col] / 2 if center else 0.05)
 
@@ -229,6 +310,25 @@ def plot_summary_table(summary, separator_before=None, note=None):
         )
 
     def rule(y, x0=0, x1=total, lw=0.6):
+        """
+        Draw a horizontal table rule.
+
+        Parameters
+        ----------
+        y : float
+            Vertical coordinate.
+        x0 : float, optional
+            Left endpoint. Default is 0.
+        x1 : float, optional
+            Right endpoint. Defaults to the total table width.
+        lw : float, optional
+            Line width. Default is 0.6.
+
+        Returns
+        -------
+        None
+            Adds a line to the enclosing axes.
+        """
         ax.plot(
             [x0, x1], [y, y],
             color=INK,
@@ -239,6 +339,31 @@ def plot_summary_table(summary, separator_before=None, note=None):
     def group_header(c0, c1, y, label, fontsize=7,
                      bold=False, underline=True):
 
+        """
+        Draw a centred header spanning a group of table columns.
+
+        Parameters
+        ----------
+        c0 : int
+            First column index.
+        c1 : int
+            Last column index, inclusive.
+        y : float
+            Vertical coordinate.
+        label : str
+            Header text.
+        fontsize : float, optional
+            Font size. Default is 7.
+        bold : bool, optional
+            Whether to use bold text. Default is False.
+        underline : bool, optional
+            Whether to draw a rule below the header. Default is True.
+
+        Returns
+        -------
+        None
+            Adds the header to the enclosing axes.
+        """
         x0 = x_left[c0]
         x1 = x_left[c1] + widths[c1]
 
@@ -406,10 +531,25 @@ def plot_summary_table(summary, separator_before=None, note=None):
 ### Classification
 
 def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
-    """Balanced accuracy of every classifier on every embedding (mean ± std over folds).
+    """
+    Compare mean balanced accuracy and standard deviation across outer CV folds for each
+    classifier and embedding.
 
-    One panel per mark; within each classifier, one dot per embedding (fixed order
-    and colour, marker shape as a second cue).
+    Parameters
+    ----------
+    per_fold : pd.DataFrame
+        Per-fold results with mark, embedding, model and balanced_accuracy columns.
+    emb_keys : list of str
+        Embedding keys to compare.
+    marks : list of str, optional
+        Histone marks to plot. Defaults to the marks in per_fold.
+    models : list of str, optional
+        Classifier keys. Defaults to available classifiers in CLASSIFIER_LABELS order.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Classifier comparison with one panel per mark.
     """
     marks = marks or list(dict.fromkeys(per_fold["mark"]))
     models = models or [m for m in CLASSIFIER_LABELS if m in set(per_fold["model"])]
@@ -444,7 +584,19 @@ def plot_classifier_comparison(per_fold, emb_keys, marks=None, models=None):
 ### UMAP
 
 def _umap_axes(ax):
-    """Boxed UMAP panel without ticks (UMAP coordinates have no unit)."""
+    """
+    Format a UMAP panel with visible borders and no ticks or grid.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axes to format.
+
+    Returns
+    -------
+    None
+        Modifies the axes in place.
+    """
     ax.set_xticks([])
     ax.set_yticks([])
     ax.grid(False)
@@ -453,10 +605,27 @@ def _umap_axes(ax):
         ax.spines[side].set_color(AXIS)
 
 def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, seed=SEED):
-    """UMAP of every embedding (columns) for every mark (rows), coloured by color_key.
+    """
+    Compute and plot UMAP projections for each mark and embedding, using consistent
+    group colours.
 
-    With label_groups=True each group is also named at its median position, so
-    identity does not rely on colour alone (18 types exceed any safe palette).
+    Parameters
+    ----------
+    adatas : dict of str to anndata.AnnData
+        AnnData objects indexed by histone mark.
+    emb_keys : list of str
+        Embedding keys used to compute UMAP.
+    color_key : str, optional
+        Column in adata.obs used for colouring. Default is LABEL_KEY.
+    label_groups : bool, optional
+        Whether to label groups at their median coordinates. Default is True.
+    seed : int, optional
+        Random seed for UMAP. Default is SEED.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        UMAP grid with marks as rows and embeddings as columns.
     """
     from clustering import compute_umap
 
@@ -499,11 +668,29 @@ def plot_umap_grid(adatas, emb_keys, color_key=LABEL_KEY, label_groups=True, see
 
 def plot_umap_types_and_clusters(adata, emb_key, cluster_key, label_key=LABEL_KEY, seed=SEED,
                                  title=None):
-    """UMAP of one embedding, coloured by annotated type (left) and by cluster (right).
+    """
+    Compare annotated cell types and clusters on the same UMAP projection. Each cluster
+    is labelled with its identifier and majority cell type.
 
-    Each group is named at its median position. The cluster panel shows, for each
-    cluster, the annotated type that holds most of its cells, to read the
-    agreement between the two partitions.
+    Parameters
+    ----------
+    adata : anndata.AnnData
+        Data containing the embedding and observation labels.
+    emb_key : str
+        Embedding key used to compute UMAP.
+    cluster_key : str
+        Column in adata.obs containing cluster assignments.
+    label_key : str, optional
+        Column containing annotated cell types. Default is LABEL_KEY.
+    seed : int, optional
+        Random seed for UMAP. Default is SEED.
+    title : str, optional
+        Overall figure title.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Two UMAP panels showing annotated types and clusters.
     """
     from clustering import compute_umap
 
@@ -539,7 +726,23 @@ def plot_umap_types_and_clusters(adata, emb_key, cluster_key, label_key=LABEL_KE
 
 
 def supervised_table(per_fold, emb_keys, marks=None):
-    """Mean balanced accuracy over the outer CV folds."""
+    """
+    Compute mean balanced accuracy over outer CV folds for five classifiers.
+
+    Parameters
+    ----------
+    per_fold : pd.DataFrame
+        Per-fold results with embedding, mark, model and balanced_accuracy columns.
+    emb_keys : list of str
+        Embedding keys in the desired row order.
+    marks : list of str, optional
+        Histone marks. Defaults to H3K27ac and H3K27me3.
+
+    Returns
+    -------
+    pd.DataFrame
+        Mean scores with embeddings as rows and hierarchical (mark, classifier) columns.
+    """
 
     marks = marks or ["H3K27ac", "H3K27me3"]
     models = ["logreg", "knn", "svm", "mlp", "rf"]
@@ -573,7 +776,20 @@ def supervised_table(per_fold, emb_keys, marks=None):
     return table
 
 def plot_supervised_table(table):
-    """Render the supervised evaluation table as a PNG figure."""
+    """
+    Render supervised evaluation scores as a table, highlighting the best classifier for
+    each embedding and mark.
+
+    Parameters
+    ----------
+    table : pd.DataFrame
+        Table returned by supervised_table.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Supervised evaluation table figure.
+    """
 
     n_rows, n_cols = table.shape
 
@@ -717,7 +933,28 @@ def plot_dimension_sweep(
     marks=None,
     chosen=None
 ):
-    """Plot evaluation metrics vs embedding dimensions."""
+    """
+    Plot evaluation metrics against embedding dimensionality on a logarithmic x-axis,
+    with error bars when standard deviations are available.
+
+    Parameters
+    ----------
+    sweep : pd.DataFrame
+        Results for one embedding method with mark, embedding, n_dims, metric columns
+        and optional metric_std columns.
+    metrics : tuple of str, optional
+        Metrics to plot. Defaults to balanced accuracy, macro-F1, Leiden ARI and NMI,
+        ASW and cLISI.
+    marks : list of str, optional
+        Histone marks to plot. Defaults to the marks in sweep.
+    chosen : int, optional
+        Selected dimensionality indicated by a vertical line.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Dimension sweep with one panel per metric.
+    """
 
     marks = marks or list(
         dict.fromkeys(sweep["mark"])
@@ -817,7 +1054,25 @@ def plot_dimension_sweep(
 ### Error analysis
 
 def per_class_f1(predictions, model, emb_keys, marks=None):
-    """F1 score of every class, per (mark, embedding), from out-of-fold predictions."""
+    """
+    Compute per-class F1 scores from out-of-fold predictions.
+
+    Parameters
+    ----------
+    predictions : pd.DataFrame
+        Predictions with mark, embedding, model, y_true and y_pred columns.
+    model : str
+        Classifier key to evaluate.
+    emb_keys : list of str
+        Embedding keys to include.
+    marks : list of str, optional
+        Histone marks. Defaults to the marks in predictions.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per mark, embedding and observed cell type, with n_cells and F1.
+    """
     marks = marks or list(dict.fromkeys(predictions["mark"]))
     rows = []
     for mark in marks:
@@ -835,11 +1090,23 @@ def per_class_f1(predictions, model, emb_keys, marks=None):
 
 
 def per_class_depth_correlation(adatas, f1_table, label_key=LABEL_KEY):
-    """Does the per-class F1 of each embedding follow the reads per cell of the class?
+    """
+    Compute Spearman correlations of per-class F1 with median count depth and class
+    size.
 
-    For each mark, the median number of reads per cell of every class (raw
-    counts after preprocessing) is compared with the per-class F1 (Spearman
-    correlation over the classes). Also returns the correlation with class size.
+    Parameters
+    ----------
+    adatas : dict of str to anndata.AnnData
+        AnnData objects indexed by mark, with preprocessed raw counts in X.
+    f1_table : pd.DataFrame
+        Per-class scores returned by per_class_f1.
+    label_key : str, optional
+        Column in adata.obs containing cell types. Default is LABEL_KEY.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per mark and embedding, with rho_F1_depth and rho_F1_size.
     """
     from scipy.stats import spearmanr
 
@@ -858,8 +1125,22 @@ def per_class_depth_correlation(adatas, f1_table, label_key=LABEL_KEY):
 
 
 def plot_per_class_f1(f1_table, emb_keys):
-    """Heatmap of per-class F1 (rows: cell types, smallest classes at the bottom;
-    columns: embeddings), one panel per mark."""
+    """
+    Plot per-class F1 heatmaps, ordering cell types by decreasing class size. The colour
+    scale is clipped at 0.5.
+
+    Parameters
+    ----------
+    f1_table : pd.DataFrame
+        Per-class scores returned by per_class_f1.
+    emb_keys : list of str
+        Embedding keys in the desired column order.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        One F1 heatmap per histone mark.
+    """
     marks = list(dict.fromkeys(f1_table["mark"]))
     fig, axes = plt.subplots(1, len(marks), figsize=(1.0 + 0.3 * len(emb_keys) * len(marks), 4.4),
                              squeeze=False, sharey=True)
@@ -892,7 +1173,27 @@ def plot_per_class_f1(f1_table, emb_keys):
 
 
 def plot_confusion(predictions, mark, embedding, model, normalize=True):
-    """Confusion matrix (rows: true type, columns: predicted type), row-normalised."""
+    """
+    Plot a confusion matrix with true types as rows and predicted types as columns.
+
+    Parameters
+    ----------
+    predictions : pd.DataFrame
+        Out-of-fold predictions with mark, embedding, model, y_true and y_pred columns.
+    mark : str
+        Histone mark to select.
+    embedding : str
+        Embedding key to select.
+    model : str
+        Classifier key to select.
+    normalize : bool, optional
+        Whether to normalize each row by its sum. Default is True.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Confusion matrix displaying fractions or cell counts.
+    """
     p = predictions[(predictions["mark"] == mark) & (predictions["embedding"] == embedding)
                     & (predictions["model"] == model)]
     classes = p["y_true"].value_counts().index.tolist()   # largest classes first
@@ -917,7 +1218,21 @@ def plot_confusion(predictions, mark, embedding, model, normalize=True):
 
 ### Data and preprocessing 
 def plot_cell_type_counts(adata, label_key=LABEL_KEY):
-    """Number of cells per (grouped) cell type, largest first."""
+    """
+    Plot the number of cells per annotated cell type in decreasing order.
+
+    Parameters
+    ----------
+    adata : anndata.AnnData
+        Data containing cell-type annotations.
+    label_key : str, optional
+        Column in adata.obs containing cell types. Default is LABEL_KEY.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Horizontal bar chart of cell-type counts.
+    """
     counts = adata.obs[label_key].astype(str).value_counts()
     fig, ax = plt.subplots(figsize=(3.9, 3.3))
     ax.barh(range(len(counts)), counts.to_numpy(), color=CATEGORICAL[0], height=0.7)
@@ -931,9 +1246,27 @@ def plot_cell_type_counts(adata, label_key=LABEL_KEY):
 
 def plot_preprocessing_grid(grid, metric="ARI_leiden", n_dims=None,
                             chosen=(BIN_FACTOR, MIN_CELLS)):
-    """Heatmap of `metric` over bin size (columns) x prevalence threshold (rows),
-    one panel per mark, at a fixed number of LSI dimensions; the chosen setting
-    is outlined."""
+    """
+    Plot metric heatmaps across bin sizes and prevalence thresholds at a fixed LSI
+    dimensionality.
+
+    Parameters
+    ----------
+    grid : pd.DataFrame
+        Grid results with mark, n_dims, bin_factor, min_cells and the selected metric.
+    metric : str, optional
+        Metric to display. Default is ARI_leiden.
+    n_dims : int, optional
+        Number of LSI dimensions. Defaults to the maximum in grid.
+    chosen : tuple of int, optional
+        Selected (bin_factor, min_cells) setting to outline. Default is (BIN_FACTOR,
+        MIN_CELLS).
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Preprocessing heatmaps with a shared colour scale.
+    """
     n_dims = n_dims or int(grid["n_dims"].max())
     sub = grid[grid["n_dims"] == n_dims]
     marks = list(dict.fromkeys(sub["mark"]))
@@ -964,9 +1297,22 @@ def plot_preprocessing_grid(grid, metric="ARI_leiden", n_dims=None,
 
 
 def plot_grid_dims(grid, metrics=("ARI_leiden", "ASW"), chosen=(BIN_FACTOR, MIN_CELLS)):
-    """Scores of the LSI vs its number of dimensions, at the chosen preprocessing.
+    """
+    Compare LSI scores across dimensionalities at the selected preprocessing setting.
 
-    One panel per metric (no shared axis between different measures), one line per mark.
+    Parameters
+    ----------
+    grid : pd.DataFrame
+        Grid results with mark, bin_factor, min_cells, n_dims and metric columns.
+    metrics : tuple of str, optional
+        Metrics to plot. Default is (ARI_leiden, ASW).
+    chosen : tuple of int, optional
+        Selected (bin_factor, min_cells) setting. Default is (BIN_FACTOR, MIN_CELLS).
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        One panel per metric and one line per mark.
     """
     sub = grid[(grid["bin_factor"] == chosen[0]) & (grid["min_cells"] == chosen[1])]
     fig, axes = plt.subplots(1, len(metrics), figsize=(2.65 * len(metrics), 2.2))
@@ -984,7 +1330,19 @@ def plot_grid_dims(grid, metrics=("ARI_leiden", "ASW"), chosen=(BIN_FACTOR, MIN_
 ### VAE training
 
 def plot_training_curves(models):
-    """Train / validation ELBO of every VAE ({(mark, model_name): model}), one panel each."""
+    """
+    Plot training and validation ELBO curves for each VAE.
+
+    Parameters
+    ----------
+    models : dict
+        Trained models indexed by (mark, model_name) tuples.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Training history panels arranged in two columns.
+    """
     from autoencoder import plot_history
 
     n = len(models)
