@@ -68,7 +68,7 @@ pandas must stay below 3 (`pandas==2.3.3`), which snapatac2 2.10 requires.
 
 The data (~126 MB) are not in the repository. They were provided by the project
 supervisors as a folder named `forMastersProject`, available here:
-[Google Drive](https://drive.google.com/drive/folders/18itCDLwU5fU12xvkKc2W1WiWVdOAfu6o?usp=sharing).
+[Google Drive](https://drive.google.com/drive/folders/1fRk1m01px6ygcyxwn18k3p5GivE7500C?usp=sharing).
 
 They come from the nano-CUT&Tag profiling of the juvenile mouse brain in
 Bartosovic M. & Castelo-Branco G., *Multimodal chromatin profiling using
@@ -81,6 +81,7 @@ Place its content in a folder `Data/` at the root of the repository:
 
 ```
 Data/
+  manifest.json         # Dataset description and statistics
   metadata.csv          # cell_id, cell_type, sample, ...
   cells.txt             # cell barcodes, in the row order of the matrices
   H3K27ac/
