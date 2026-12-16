@@ -67,7 +67,7 @@ pandas must stay below 3 (`pandas==2.3.3`), which snapatac2 2.10 requires.
 ## Data
 
 The data (~126 MB) are not in the repository. They were provided by the project
-supervisors as a folder named `forMastersProject`, available here:
+supervisors as a folder named `Learning-Compact-Embeddings-of-Single-Cell-Histone-PTMs_Data`, available here:
 [Google Drive](https://drive.google.com/drive/folders/1fRk1m01px6ygcyxwn18k3p5GivE7500C?usp=sharing).
 
 They come from the nano-CUT&Tag profiling of the juvenile mouse brain in
